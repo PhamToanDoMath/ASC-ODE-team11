@@ -7,10 +7,14 @@ ASC-ODE provides various time-steppers which may be used for odes with right han
 given by a function object.
 
 A small demo for solving a mass-spring model as first order ODE
-\begin{eqnarray*}
-y_0^\prime & = & y_1 \\
-y_1^\prime & = & -\frac{k}{m} y_0
-\end{eqnarray*}
+
+$$
+\begin{aligned}
+y_0' &= y_1 \\
+y_1' &= -\frac{k}{m} y_0
+\end{aligned}
+$$
+
 is here:
 
 ```cpp
@@ -29,14 +33,13 @@ for (int i = 0; i < steps; i++)
      stepper.doStep(tau, y);
      std::cout << (i+1) * tau << "  " << y(0) << " " << y(1) << std::endl;
   }
-```    
+```
 
 The result of this simulation in phase space is shown here:
 
-```{image} pictures/massspring_phase.png
-:width: 40%
-:align: center
-```
+<p align="center">
+  <img src="pictures/massspring_phase.png" alt="Mass-Spring Phase Space" width="40%" />
+</p>
 
 
 
