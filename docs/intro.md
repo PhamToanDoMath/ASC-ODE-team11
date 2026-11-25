@@ -93,9 +93,3 @@ y_{n+1} - y_n - \frac{\tau}{2}\bigl(f(y_n) + f(y_{n+1})\bigr) = 0
 $$
 
 Second-order implicit trapezoidal method ($\mathcal{O}(\tau^2)$). Averages the slopes at $t_n$ and $t_{n+1}$ and solves for $y_{n+1}$ with `NewtonSolver`. Combines second-order accuracy with unconditional A-stability and exact mechanical energy conservation on linear conservative oscillators.
-
-```{image} pictures/comparison_phase_portraits.png
-:width: 75%
-:align: center
-```
-
