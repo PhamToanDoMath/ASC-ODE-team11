@@ -58,10 +58,44 @@ To configure and build some tests do
     make
     
 
-## Available time-stepping methods are
-...
+## Available time-stepping methods
 
+All time-stepping schemes inherit from `TimeStepper` (`src/timestepper.hpp`) and advance the autonomous system $y'(t) = f(y(t))$ from $y_n$ to $y_{n+1}$ with step size $\tau$ via `doStep(tau, y)`:
 
+### Explicit Euler (`ExplicitEuler`)
 
+$$
+y_{n+1} = y_n + \tau f(y_n)
+$$
 
-   
+First-order explicit method ($\mathcal{O}(\tau)$). Uses the forward slope at $y_n$ (one evaluation of $f$ per step, no nonlinear solve). Simple and fast per step, but only conditionally stable and introduces artificial energy growth on undamped oscillatory problems.
+
+### Improved Euler (`ImprovedEuler`)
+
+$$
+\tilde{y} = y_n + \frac{\tau}{2} f(y_n), \qquad y_{n+1} = y_n + \tau f(\tilde{y})
+$$
+
+Second-order explicit midpoint method ($\mathcal{O}(\tau^2)$). Predicts the midpoint state $\tilde{y}$ with a half Euler step and advances a full step using the midpoint slope, requiring two explicit evaluations of $f$ per step (conditionally stable).
+
+### Implicit Euler (`ImplicitEuler`)
+
+$$
+y_{n+1} - y_n - \tau f(y_{n+1}) = 0
+$$
+
+First-order implicit (Backward Euler) method ($\mathcal{O}(\tau)$). Solves the implicit residual equation at every step using `NewtonSolver`. Unconditionally A-stable (and L-stable), making it robust for stiff ODEs, though it introduces numerical damping on oscillatory systems.
+
+### Crank-Nicolson (`CrankNicolson`)
+
+$$
+y_{n+1} - y_n - \frac{\tau}{2}\bigl(f(y_n) + f(y_{n+1})\bigr) = 0
+$$
+
+Second-order implicit trapezoidal method ($\mathcal{O}(\tau^2)$). Averages the slopes at $t_n$ and $t_{n+1}$ and solves for $y_{n+1}$ with `NewtonSolver`. Combines second-order accuracy with unconditional A-stability and exact mechanical energy conservation on linear conservative oscillators.
+
+```{image} pictures/comparison_phase_portraits.png
+:width: 75%
+:align: center
+```
+

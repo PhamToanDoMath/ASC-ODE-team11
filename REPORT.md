@@ -5,70 +5,12 @@ This report covers the first three tasks of **Section 17.4.1 (Coding the Implici
 2. Implementing the **Crank-Nicolson** method using the function algebra and `NewtonSolver`.
 3. Comparing **Explicit Euler**, **Implicit Euler**, and **Crank-Nicolson** (alongside **Improved Euler**) across multiple step sizes $\tau$ and integration horizons $T$.
 
----
-
-## 1. Model Problem: Mass-Spring Oscillator
-
-A mass $m$ attached to a linear spring with stiffness $k$ obeys $m y''(t) = -k y(t)$. Introducing position $y_0(t) = y(t)$ and velocity $y_1(t) = y'(t)$ yields the first-order autonomous ODE system $y'(t) = f(y(t))$:
-
-$$
-\begin{pmatrix} y_0' \\ y_1' \end{pmatrix}
-=
-\begin{pmatrix} y_1 \\ -\frac{k}{m} y_0 \end{pmatrix},
-\qquad
-f'(y) =
-\begin{pmatrix} 0 & 1 \\ -\frac{k}{m} & 0 \end{pmatrix}.
-$$
-
-For $m = 1$, $k = 1$, and initial state $y(0) = (1, 0)^T$:
-- **Exact trajectory:** $y_0(t) = \cos(t)$, $y_1(t) = -\sin(t)$ with period $2\pi$. At any integer multiple of $2\pi$ (such as $T = 4\pi$ or $T = 40\pi$), the exact state returns to $y(T) = (1, 0)^T$.
-- **Conserved mechanical energy:**
-  $$
-  E(t) = \frac{1}{2} k y_0(t)^2 + \frac{1}{2} m y_1(t)^2 = \frac{1}{2}\bigl(\cos^2 t + \sin^2 t\bigr) = 0.5 = \text{const}.
-  $$
-  In phase space $(y_0, y_1)$, the exact solution traces the **unit circle** $y_0^2 + y_1^2 = 1$.
 
 ---
 
-## 2. Numerical Methods & Implementation
+## 1. Quantitative Results Across Methods and Time-Steps
 
-### 2.1 Implicit Euler (`ImplicitEuler`)
-Implicit Euler advances $y_n \to y_{n+1}$ by solving the backward-difference equation
-
-$$
-\frac{y_{n+1} - y_n}{\tau} = f(y_{n+1})
-\quad \Longleftrightarrow \quad
-g_{\text{IE}}(y) := y - y_n - \tau f(y) = 0
-$$
-
-using `NewtonSolver` with $y_n$ as initial guess. In `src/timestepper.hpp`, `m_equ = ynew - m_yold - m_tau * m_rhs` is constructed once via `IdentityFunction`, `ConstantFunction`, and `Parameter`, and updated in every step.
-
-### 2.2 Crank-Nicolson (`CrankNicolson` & `doCrankNicolsonStep`)
-Crank-Nicolson applies the implicit trapezoidal rule, averaging the slope at the old and new time levels:
-
-$$
-\frac{y_{n+1} - y_n}{\tau} = \frac{1}{2}\bigl(f(y_n) + f(y_{n+1})\bigr).
-$$
-
-Grouping the known explicit terms into $b = y_n + \frac{\tau}{2} f(y_n)$ gives the nonlinear root-finding problem for $y = y_{n+1}$:
-
-$$
-g_{\text{CN}}(y) := y - \underbrace{\left(y_n + \frac{\tau}{2} f(y_n)\right)}_{b} - \frac{\tau}{2} f(y) = 0,
-\qquad
-g_{\text{CN}}'(y) = I - \frac{\tau}{2} f'(y).
-$$
-
-- **Standalone step (`demos/test_ode.cpp`):** `doCrankNicolsonStep` evaluates $b = y_n + \frac{\tau}{2} f(y_n)$, forms `equation = z - constantB - halfTau * rhs`, and calls `NewtonSolver(equation, y)`.
-- **Reusable stepper class (`src/timestepper.hpp`):** `CrankNicolson` inherits from `TimeStepper`, pre-builds `m_equ = ynew - m_b - m_half_tau * m_rhs` once in its constructor (avoiding heap allocations per time step), updates `m_b` and `m_half_tau = 0.5 * tau` in `doStep`, and invokes `NewtonSolver(m_equ, y)`.
-- **Verification:** `demos/test_ode.cpp` verifies automatically at startup that `CrankNicolson::doStep` and `doCrankNicolsonStep` produce identical trajectories ($\|y_{\text{class}} - y_{\text{func}}\|_2 < 10^{-14}$).
-
-*(For comparison with explicit second-order integration from Exercise 17.2.2, `ImprovedEuler` — midpoint predictor-corrector $\tilde{y} = y_n + \frac{\tau}{2}f(y_n)$, $y_{n+1} = y_n + \tau f(\tilde{y})$ — is also included.)*
-
----
-
-## 3. Quantitative Results Across Methods and Time-Steps
-
-### 3.1 Short/Medium Horizon: $T = 4\pi$ (2 Full Oscillations), Exact $y(T) = (1, 0)$
+### 1.1 Short/Medium Horizon: $T = 4\pi$ (2 Full Oscillations), Exact $y(T) = (1, 0)$
 
 |Steps $N$ | Step Size $\tau$ | Method | $y_0(T)$ | $y_1(T)$ | State Error $\|y_N - y(T)\|_2$ | Energy Ratio $E(T)/E(0)$ |
 | ---: | ---: | :--- | ---: | ---: | ---: | ---: |
@@ -89,7 +31,7 @@ $$
 | **2000** | $6.2832 \times 10^{-3}$ | **Crank-Nicolson** | $1.000000$ | $0.000041$ | $4.1341 \times 10^{-5}$ | **$1.0000$** |
 | **2000** | $6.2832 \times 10^{-3}$ | Improved Euler | $1.000000$ | $-0.000083$ | $8.2683 \times 10^{-5}$ | $1.0000$ |
 
-### 3.2 Long-Time Integration: $T = 40\pi$ (20 Full Oscillations), Exact $y(T) = (1, 0)$
+### 1.2 Long-Time Integration: $T = 40\pi$ (20 Full Oscillations), Exact $y(T) = (1, 0)$
 
 | Steps $N$ | Step Size $\tau$ | Method | $y_0(T)$ | $y_1(T)$ | State Error $\|y_N - y(T)\|_2$ | Energy Ratio $E(T)/E(0)$ |
 | ---: | ---: | :--- | ---: | ---: | ---: | ---: |
@@ -108,7 +50,7 @@ $$
 
 ---
 
-## 4. Visual Comparison
+## 2. Visual Comparison
 
 ### Time Evolution ($T = 4\pi$)
 ![Time Evolution Comparison](docs/pictures/comparison_time_evolution.png)
@@ -121,7 +63,7 @@ $$
 
 ---
 
-## 5. Key Observations & Mathematical Explanation
+## 3. Key Observations & Mathematical Explanation
 
 Because the linear mass-spring system has purely imaginary eigenvalues $\lambda = \pm i\omega$ (with $\omega = \sqrt{k/m} = 1$), each method's behavior is completely governed by its **stability amplification factor** $R(z)$ evaluated at $z = i\tau$:
 
@@ -151,7 +93,7 @@ Because the linear mass-spring system has purely imaginary eigenvalues $\lambda 
 
 ---
 
-## 6. Reproducing the Results
+## 4. Reproducing the Results
 
 From the `build/` directory:
 
