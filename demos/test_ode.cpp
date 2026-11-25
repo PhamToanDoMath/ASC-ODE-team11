@@ -1,3 +1,4 @@
+
 #include <cmath>
 #include <fstream>
 #include <iomanip>
@@ -5,6 +6,7 @@
 #include <numbers>
 #include <string>
 #include <vector>
+#include <memory>
 
 #include <nonlinfunc.hpp>
 #include <timestepper.hpp>
@@ -38,41 +40,6 @@ public:
   }
 };
 
-void doImprovedEulerStep(double tau, VectorView<double> y,
-                         const NonlinearFunction& rhs)
-{
-    Vector<> initialSlope(rhs.dimF());
-    Vector<> midpoint(rhs.dimX());
-    Vector<> midpointSlope(rhs.dimF());
-
-    rhs.evaluate(y, initialSlope);
-
-    midpoint = y;
-    midpoint += (0.5 * tau) * initialSlope;
-
-    rhs.evaluate(midpoint, midpointSlope);
-    y += tau * midpointSlope;
-}
-
-void doCrankNicolsonStep(double tau, VectorView<double> y,
-                         std::shared_ptr<NonlinearFunction> rhs)
-{
-    const double halfTau = 0.5 * tau;
-
-    Vector<> oldSlope(rhs->dimF());
-    rhs->evaluate(y, oldSlope);
-
-    Vector<> b(rhs->dimX());
-    b = y;
-    b += halfTau * oldSlope;
-
-    auto z = std::make_shared<IdentityFunction>(rhs->dimX());
-    auto constantB = std::make_shared<ConstantFunction>(b);
-    auto equation = z - constantB - halfTau * rhs;
-
-    NewtonSolver(equation, y);
-}
-
 struct SimResult
 {
   std::string method;
@@ -92,7 +59,7 @@ SimResult runSimulation(const std::string& name,
                         const std::string& filename = "")
 {
   const double tau = tend / steps;
-  Vector<> y = { 1.0, 0.0 };
+  Vector<> y = { 1.0, 0.0 }; //initial condition
 
   std::ofstream outfile;
   if (!filename.empty())
@@ -122,6 +89,62 @@ SimResult runSimulation(const std::string& name,
   return { name, tend, steps, tau, y(0), y(1), err, energyT / energy0 };
 }
 
+void runOrderMeasurement(std::shared_ptr<NonlinearFunction> rhs)
+{
+  ExplicitEuler explicitEuler(rhs);
+  ImplicitEuler implicitEuler(rhs);
+  ImprovedEuler improvedEuler(rhs);
+  CrankNicolson crankNicolson(rhs);
+
+  std::vector<std::pair<std::string, TimeStepper*>> methods = {
+    {"ExplicitEuler", &explicitEuler},
+    {"ImplicitEuler", &implicitEuler},
+    {"ImprovedEuler", &improvedEuler},
+    {"CrankNicolson", &crankNicolson}
+  };
+
+  const double T = 2.0 * std::numbers::pi;
+
+  std::cout << "\n====================================================================\n";
+  std::cout << "  MEASUREMENT OF CONVERGENCE ORDER p (T = 2*pi, exact y(T) = (1, 0))\n";
+  std::cout << "====================================================================\n";
+
+  for (auto& [name, stepper] : methods)
+  {
+    std::cout << "\n--- Method: " << name << " ---\n";
+    std::cout << std::left << std::setw(8)  << "N"
+              << std::setw(14) << "tau"
+              << std::setw(16) << "L2 Error"
+              << std::setw(12) << "Order p" << "\n";
+    std::cout << std::string(50, '-') << "\n";
+
+    double prev_err = 0.0;
+
+    for (int k = 4; k <= 12; ++k)
+    {
+      const int N = 1 << k; // N = 2^4, 2^5, ..., 2^12
+      SimResult res = runSimulation(name, *stepper, T, N);
+
+      std::cout << std::left << std::setw(8) << N
+                << std::scientific << std::setprecision(4)
+                << std::setw(14) << res.tau
+                << std::setw(16) << res.l2_error;
+
+      if (k > 4)
+      {
+        double p = std::log2(prev_err / res.l2_error);
+        std::cout << std::fixed << std::setprecision(2) << std::setw(12) << p;
+      }
+      std::cout << "\n";
+
+      prev_err = res.l2_error;
+    }
+  }
+}
+
+
+//main()
+#ifndef CATCH_CONFIG_MAIN
 int main(int argc, char* argv[])
 {
   auto rhs = std::make_shared<MassSpring>(1.0, 1.0);
@@ -131,26 +154,6 @@ int main(int argc, char* argv[])
   CrankNicolson crankNicolson(rhs);
   ImprovedEuler improvedEuler(rhs);
 
-  // Verify standalone doCrankNicolsonStep + Newton matches CrankNicolson TimeStepper
-  {
-    Vector<> y_class = { 1.0, 0.0 };
-    Vector<> y_func  = { 1.0, 0.0 };
-    const double test_tau = (4.0 * std::numbers::pi) / 100.0;
-    for (int i = 0; i < 100; i++)
-    {
-      crankNicolson.doStep(test_tau, y_class);
-      doCrankNicolsonStep(test_tau, y_func, rhs);
-    }
-    const double diff = std::hypot(y_class(0) - y_func(0), y_class(1) - y_func(1));
-    if (diff > 1e-14)
-    {
-      std::cerr << "Mismatch between CrankNicolson class and doCrankNicolsonStep: "
-                << diff << std::endl;
-      return 1;
-    }
-  }
-
-  // Default output_test_ode.txt (Crank-Nicolson, T = 4*pi, N = 100) for plotmassspring.py
   runSimulation("CrankNicolson", crankNicolson, 4.0 * std::numbers::pi, 100, "output_test_ode.txt");
 
   bool write_comparison_files = (argc > 1 && std::string(argv[1]) == "--compare");
@@ -206,5 +209,37 @@ int main(int argc, char* argv[])
     }
   }
 
+  runOrderMeasurement(rhs);
+
   return 0;
 }
+#endif
+
+//automatic testing with catch2
+#ifdef CATCH_CONFIG_MAIN
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+
+TEST_CASE("Convergence order verification", "[ode][order]")
+{
+  auto rhs = std::make_shared<MassSpring>(1.0, 1.0);
+  const double T = 2.0 * std::numbers::pi;
+
+  ExplicitEuler ee(rhs);
+  ImplicitEuler ie(rhs);
+  ImprovedEuler impe(rhs);
+  CrankNicolson cn(rhs);
+
+  auto get_order = [&](TimeStepper& stepper, double expected_p) {
+    double err1 = runSimulation("test", stepper, T, 256).l2_error;
+    double err2 = runSimulation("test", stepper, T, 512).l2_error;
+    double p = std::log2(err1 / err2);
+    REQUIRE_THAT(p, Catch::Matchers::WithinAbs(expected_p, 0.1));
+  };
+
+  SECTION("Explicit Euler Order 1") { get_order(ee, 1.0); }
+  SECTION("Implicit Euler Order 1") { get_order(ie, 1.0); }
+  SECTION("Improved Euler Order 2") { get_order(impe, 2.0); }
+  SECTION("Crank-Nicolson Order 2") { get_order(cn, 2.0); }
+}
+#endif
