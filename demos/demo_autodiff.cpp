@@ -22,11 +22,17 @@ int main()
   std::cout << "adx = " << adx << std::endl;
   std::cout << "ady = " << ady << std::endl;
 
-  AutoDiff<2> prod = adx * ady;
-  std::cout << "prod = " << prod << std::endl;
+  AutoDiff<2> sum = adx + ady;
+  std::cout << "sum = " << sum << std::endl;
 
   AutoDiff<2> diff = adx - ady;
   std::cout << "diff = " << diff << std::endl;
+
+  AutoDiff<2> prod = adx * ady;
+  std::cout << "prod = " << prod << std::endl;
+
+  AutoDiff<2> quotient = adx / ady;
+  std::cout << "quotient = " << quotient << std::endl;
 
   std::cout << "func1(adx, ady) = " << func1(adx, ady) << std::endl;
 

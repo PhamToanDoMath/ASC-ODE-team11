@@ -122,6 +122,20 @@ auto operator- (T a, const AutoDiff<N, T>& b)
     return result;
   }
 
+  // quotient rule
+    template <size_t N, typename T = double>
+  AutoDiff<N, T> operator/ (const AutoDiff<N, T>& a, const AutoDiff<N, T>& b)
+  {
+    AutoDiff<N, T> result(a.value() / b.value());
+
+    for (size_t i = 0; i < N; i++)
+      result.deriv()[i] =
+          (a.deriv()[i] * b.value() - a.value() * b.deriv()[i])
+          / (b.value() * b.value());
+
+    return result;
+  }
+
   // sin and cos of doubles must still be found next to the AutoDiff versions
   using std::sin;
   using std::cos;
