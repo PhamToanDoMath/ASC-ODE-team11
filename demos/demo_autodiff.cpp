@@ -25,6 +25,9 @@ int main()
   AutoDiff<2> prod = adx * ady;
   std::cout << "prod = " << prod << std::endl;
 
+  AutoDiff<2> diff = adx - ady;
+  std::cout << "diff = " << diff << std::endl;
+
   std::cout << "func1(adx, ady) = " << func1(adx, ady) << std::endl;
 
   double eps = 1e-8;

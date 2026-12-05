@@ -81,6 +81,7 @@ namespace ASC_ode
 
   // every operation computes the value, and the gradient by the rules of calculus
 
+  // addition 
   template <size_t N, typename T = double>
   AutoDiff<N, T> operator+ (const AutoDiff<N, T>& a, const AutoDiff<N, T>& b)
   {
@@ -93,6 +94,23 @@ namespace ASC_ode
   template <size_t N, typename T = double>
   auto operator+ (T a, const AutoDiff<N, T>& b) { return AutoDiff<N, T>(a) + b; }
 
+  // subtraction 
+  template <size_t N, typename T = double>
+AutoDiff<N, T> operator- (const AutoDiff<N, T>& a, const AutoDiff<N, T>& b)
+{
+  AutoDiff<N, T> result(a.value() - b.value());
+
+  for (size_t i = 0; i < N; i++)
+    result.deriv()[i] = a.deriv()[i] - b.deriv()[i];
+
+  return result;
+}
+
+template <size_t N, typename T = double>
+auto operator- (T a, const AutoDiff<N, T>& b)
+{
+  return AutoDiff<N, T>(a) - b;
+}
 
   // product rule
   template <size_t N, typename T = double>
