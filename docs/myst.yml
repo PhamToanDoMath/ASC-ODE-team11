@@ -5,7 +5,7 @@ project:
   description: A C++ library for solving ordinary differential equations
   authors:
     - name: Your Name            # put your names here
-  github: https://github.com/TUWien-ASC/ASC-ODE   # change to your fork
+  github: https://github.com/PhamToanDoMath/ASC-ODE-team11
   toc:
     - file: intro.md
     # add more pages of your user manual here, e.g.

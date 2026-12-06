@@ -35,9 +35,7 @@ for (int i = 0; i < steps; i++)
 
 The result of this simulation in phase space is shown here:
 
-<p align="center">
-  <img src="pictures/massspring_phase.png" alt="Mass-Spring Phase Space" width="40%" />
-</p>
+![Mass-Spring Phase Space](pictures/massspring_phase.png)
 
 
 
