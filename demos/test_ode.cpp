@@ -10,6 +10,7 @@
 
 #include <nonlinfunc.hpp>
 #include <timestepper.hpp>
+#include <implicitRK.hpp>
 
 using namespace ASC_ode;
 

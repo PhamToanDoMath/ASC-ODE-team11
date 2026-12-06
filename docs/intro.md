@@ -23,7 +23,7 @@ int steps = 100;
 double tau = tend/steps;
 
 Vector<> y = { 1, 0 };  // initial conditions
-shared_ptr<NonlinearFunction> rhs = std::make_shared<MassSpring>(mass, stiffness);
+std::shared_ptr<NonlinearFunction> rhs = std::make_shared<MassSpring>(mass, stiffness);
   
 ExplicitEuler stepper(rhs);
 
@@ -37,9 +37,10 @@ for (int i = 0; i < steps; i++)
 
 The result of this simulation in phase space is shown here:
 
-<p align="center">
-  <img src="pictures/massspring_phase.png" alt="Mass-Spring Phase Space" width="40%" />
-</p>
+```{image} pictures/massspring_phase.png
+:width: 50%
+:align: center
+```
 
 
 
