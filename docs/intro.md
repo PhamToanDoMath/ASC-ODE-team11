@@ -97,6 +97,29 @@ $$
 
 Second-order implicit trapezoidal method ($\mathcal{O}(\tau^2)$). Averages the slopes at $t_n$ and $t_{n+1}$ and solves for $y_{n+1}$ with `NewtonSolver`. Combines second-order accuracy with unconditional A-stability and exact mechanical energy conservation on linear conservative oscillators.
 
+## Automatic differentiation
+
+`AutoDiff`, defined in `src/autodiff.hpp`, stores a value and its derivatives with respect to the inputs. `AutoDiff<2>` tracks two inputs. Use `Variable<0>` for the first input and `Variable<1>` for the second.
+
+The class supports `+`, `-`, `*`, and `/` between `AutoDiff` values, along with `sin`, `cos`, `exp`, and `log`. Use `.value()` to read the result and `.deriv()[i]` to read its derivative with respect to input `i`.
+
+### Run the AutoDiff demo
+
+With CMake already configured in `build/`, run these commands from the project root:
+
+```bash
+cmake --build build --target demo_autodiff
+./build/demo_autodiff
+```
+
+The demo prints its results in the terminal. For example, dividing `x = 1` by `y = 2` gives:
+
+```text
+quotient = Value: 0.5, Deriv: [0.5, -0.25]
+```
+
+The derivative entries are with respect to `x` and `y`, in that order.
+
 ## Legendre polynomials
 
 `LegendrePolynomials`, defined in `src/legendre.hpp`, evaluates the polynomials from degree zero through a chosen degree at a point `x`.
