@@ -96,3 +96,23 @@ y_{n+1} - y_n - \frac{\tau}{2}\bigl(f(y_n) + f(y_{n+1})\bigr) = 0
 $$
 
 Second-order implicit trapezoidal method ($\mathcal{O}(\tau^2)$). Averages the slopes at $t_n$ and $t_{n+1}$ and solves for $y_{n+1}$ with `NewtonSolver`. Combines second-order accuracy with unconditional A-stability and exact mechanical energy conservation on linear conservative oscillators.
+
+## Legendre polynomials
+
+`LegendrePolynomials`, defined in `src/legendre.hpp`, evaluates the polynomials from degree zero through a chosen degree at a point `x`.
+
+The `demo_legendre` program evaluates degrees 0 through 5 at 201 equally spaced points from −1 to 1. It uses `AutoDiff` to calculate their first derivatives.
+
+### Run the demo and plot the results
+
+With CMake already configured in `build/` and NumPy and Matplotlib installed, run these commands from the project root:
+
+```bash
+cmake --build build --target demo_legendre
+./build/demo_legendre > build/legendre.txt
+python3 demos/plot_legendre.py build/legendre.txt
+```
+
+Each row in `build/legendre.txt` contains `x`, the six polynomial values, and the six first derivatives. The plotting script saves the figure to `docs/pictures/legendre.png`. The upper graph shows the values, and the lower graph shows the derivatives.
+
+![Legendre polynomial values and first derivatives for degrees 0 through 5](pictures/legendre.png)
