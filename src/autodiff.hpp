@@ -136,11 +136,13 @@ auto operator- (T a, const AutoDiff<N, T>& b)
     return result;
   }
 
-  // sin and cos of doubles must still be found next to the AutoDiff versions
+  // Let C++ find the standard math functions for sin, cos, exp and log when the input is a double
   using std::sin;
   using std::cos;
+  using std::exp;
+  using std::log;
 
-  // chain rule
+  // chain rule for sin
   template <size_t N, typename T = double>
   AutoDiff<N, T> sin(const AutoDiff<N, T> &a)
   {
@@ -150,6 +152,35 @@ auto operator- (T a, const AutoDiff<N, T>& b)
     return result;
   }
 
+    // chain rule for cos
+  template <size_t N, typename T = double>
+  AutoDiff<N, T> cos(const AutoDiff<N, T>& a)
+  {
+    AutoDiff<N, T> result(cos(a.value()));
+    for (size_t i = 0; i < N; i++)
+      result.deriv()[i] = T(0) - sin(a.value()) * a.deriv()[i];
+    return result;
+  }
+
+  // chain rule for exp
+  template <size_t N, typename T = double>
+  AutoDiff<N, T> exp(const AutoDiff<N, T>& a)
+  {
+    AutoDiff<N, T> result(exp(a.value()));
+    for (size_t i = 0; i < N; i++)
+      result.deriv()[i] = result.value() * a.deriv()[i];
+    return result;
+  }
+
+  // chain rule for log
+  template <size_t N, typename T = double>
+  AutoDiff<N, T> log(const AutoDiff<N, T>& a)
+  {
+    AutoDiff<N, T> result(log(a.value()));
+    for (size_t i = 0; i < N; i++)
+      result.deriv()[i] = a.deriv()[i] / a.value();
+    return result;
+  }
 
 } // namespace ASC_ode
 

@@ -34,6 +34,15 @@ int main()
   AutoDiff<2> quotient = adx / ady;
   std::cout << "quotient = " << quotient << std::endl;
 
+    AutoDiff<2> cosResult = cos(ady);
+  std::cout << "cos(ady) = " << cosResult << std::endl;
+
+  AutoDiff<2> expResult = exp(ady);
+  std::cout << "exp(ady) = " << expResult << std::endl;
+
+  AutoDiff<2> logResult = log(ady);
+  std::cout << "log(ady) = " << logResult << std::endl;
+
   std::cout << "func1(adx, ady) = " << func1(adx, ady) << std::endl;
 
   double eps = 1e-8;
