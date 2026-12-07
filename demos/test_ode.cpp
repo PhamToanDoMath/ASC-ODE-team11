@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 #include <memory>
-
+#include <algorithm>
 #include <nonlinfunc.hpp>
 #include <timestepper.hpp>
 #include <implicitRK.hpp>
@@ -90,7 +90,9 @@ SimResult runSimulation(const std::string& name,
   return { name, tend, steps, tau, y(0), y(1), err, energyT / energy0 };
 }
 
-void runOrderMeasurement(std::shared_ptr<NonlinearFunction> rhs)
+void runOrderMeasurement(
+    std::shared_ptr<NonlinearFunction> rhs,
+    const std::vector<std::pair<std::string, TimeStepper*>>& rkMethods)
 {
   ExplicitEuler explicitEuler(rhs);
   ImplicitEuler implicitEuler(rhs);
@@ -103,7 +105,7 @@ void runOrderMeasurement(std::shared_ptr<NonlinearFunction> rhs)
     {"ImprovedEuler", &improvedEuler},
     {"CrankNicolson", &crankNicolson}
   };
-
+  methods.insert(methods.end(), rkMethods.begin(), rkMethods.end());
   const double T = 2.0 * std::numbers::pi;
 
   std::cout << "\n====================================================================\n";
@@ -155,30 +157,101 @@ int main(int argc, char* argv[])
   CrankNicolson crankNicolson(rhs);
   ImprovedEuler improvedEuler(rhs);
 
-  // 2-stage Gauss-Legendre (tabulated Butcher tableau)
+  // Use the tabulated coefficients for the two-stage Gauss-Legendre method.
   ImplicitRungeKutta gauss2(rhs, Gauss2a, Gauss2b, Gauss2c);
 
-  // 3-stage Gauss-Legendre (points tabulated, compute a and b)
-  auto [Gauss3a, Gauss3b] = computeABfromC(Gauss3c);
-  ImplicitRungeKutta gauss3(rhs, Gauss3a, Gauss3b, Gauss3c);
+  // Construct the two-stage Radau IIA tableau from its collocation nodes.
+  Vector<> radau2c = {1.0 / 3.0, 1.0};
+  auto [radau2a, radau2b] = computeABfromC(radau2c);
+  ImplicitRungeKutta radau2(rhs, radau2a, radau2b, radau2c);
 
-  /*
-  // Gauss-Legendre of arbitrary order
-  int stages = 5;
-  Vector<> c(stages), b1(stages);
-  GaussLegendre(c, b1);
-  auto [a, b] = computeABfromC(c);
-  ImplicitRungeKutta stepper(rhs, a, b, c);
+    // Report the largest coefficient errors in a reconstructed Butcher tableau.
+  auto checkTableau = [](const std::string& name, const Matrix<>& a,
+                         const Vector<>& b, const Matrix<>& referenceA,
+                         const Vector<>& referenceB)
+  {
+    double maxErrorA = 0.0;
+    double maxErrorB = 0.0;
 
-  // Radau IIA of arbitrary order
-  int stages = 5;
-  Vector<> c(stages), b1(stages);
-  GaussRadau(c, b1);
-  auto [a, b] = computeABfromC(c);
-  ImplicitRungeKutta stepper(rhs, a, b, c);
-  */
+    for (size_t i = 0; i < b.size(); ++i)
+    {
+      maxErrorB = std::max(maxErrorB, std::abs(b(i) - referenceB(i)));
+      for (size_t j = 0; j < b.size(); ++j)
+        maxErrorA = std::max(maxErrorA, std::abs(a(i, j) - referenceA(i, j)));
+    }
 
-  runSimulation("Gauss3", gauss3, 4.0 * std::numbers::pi, 100, "output_test_ode.txt");
+    std::cout << name << std::scientific << std::setprecision(3)
+              << "  max error in A = " << maxErrorA
+              << "  max error in b = " << maxErrorB << '\n';
+  };
+
+  auto [computedGauss2a, computedGauss2b] = computeABfromC(Gauss2c);
+  checkTableau("Gauss-Legendre 2", computedGauss2a, computedGauss2b,
+               Gauss2a, Gauss2b);
+
+  const Matrix<> referenceRadau2a = {{5.0 / 12.0, -1.0 / 12.0},
+                                     {3.0 / 4.0,   1.0 / 4.0}};
+  const Vector<> referenceRadau2b = {3.0 / 4.0, 1.0 / 4.0};
+  checkTableau("Radau IIA 2", radau2a, radau2b,
+               referenceRadau2a, referenceRadau2b);
+    // Reconstruct the three-stage Gauss-Legendre tableau from its nodes.
+  const double sqrt15 = std::sqrt(15.0);
+  auto [gauss3a, gauss3b] = computeABfromC(Gauss3c);
+
+  const Matrix<> referenceGauss3a = {
+    {5.0 / 36,               2.0 / 9 - sqrt15 / 15, 5.0 / 36 - sqrt15 / 30},
+    {5.0 / 36 + sqrt15 / 24, 2.0 / 9,               5.0 / 36 - sqrt15 / 24},
+    {5.0 / 36 + sqrt15 / 30, 2.0 / 9 + sqrt15 / 15, 5.0 / 36}
+  };
+  const Vector<> referenceGauss3b = {5.0 / 18, 4.0 / 9, 5.0 / 18};
+
+  checkTableau("Gauss-Legendre 3", gauss3a, gauss3b,
+               referenceGauss3a, referenceGauss3b);
+
+  // Reconstruct the three-stage Radau IIA tableau from its nodes.
+  const double sqrt6 = std::sqrt(6.0);
+  const Vector<> radau3c = {(4.0 - sqrt6) / 10, (4.0 + sqrt6) / 10, 1.0};
+  auto [radau3a, radau3b] = computeABfromC(radau3c);
+
+  const Matrix<> referenceRadau3a = {
+    {(88 - 7 * sqrt6) / 360,     (296 - 169 * sqrt6) / 1800, (-2 + 3 * sqrt6) / 225},
+    {(296 + 169 * sqrt6) / 1800, (88 + 7 * sqrt6) / 360,     (-2 - 3 * sqrt6) / 225},
+    {(16 - sqrt6) / 36,          (16 + sqrt6) / 36,          1.0 / 9}
+  };
+  const Vector<> referenceRadau3b = {
+    (16 - sqrt6) / 36, (16 + sqrt6) / 36, 1.0 / 9
+  };
+
+  checkTableau("Radau IIA 3", radau3a, radau3b,
+               referenceRadau3a, referenceRadau3b);
+
+  // Verify Gauss-Legendre points & weights computed via LegendrePolynomials + AutoDiff + Newton
+  std::cout << "\n=== Verification of GaussLegendreAD (LegendrePolynomials + AutoDiff + Newton) ===\n";
+  for (int s = 1; s <= 5; ++s)
+  {
+    Vector<> c_ref(s), w_ref(s);
+    Vector<> c_ad(s), w_ad(s);
+    GaussLegendre(c_ref, w_ref);
+    GaussLegendreAD(c_ad, w_ad);
+
+    double maxErrC = 0.0;
+    double maxErrW = 0.0;
+    for (int j = 0; j < s; ++j)
+    {
+      maxErrC = std::max(maxErrC, std::abs(c_ad(j) - c_ref(j)));
+      maxErrW = std::max(maxErrW, std::abs(w_ad(j) - w_ref(j)));
+    }
+    std::cout << "s = " << s << std::scientific << std::setprecision(3)
+              << "  max |c_AD - c_ref| = " << maxErrC
+              << "  max |w_AD - w_ref| = " << maxErrW << '\n';
+  }
+  std::cout << '\n';
+
+  // Classical 4-stage Explicit Runge-Kutta (RK4) and 2-stage Explicit Midpoint (RK2)
+  ExplicitRungeKutta rk2(rhs, RK2a, RK2b, RK2c);
+  ExplicitRungeKutta rk4(rhs, RK4a, RK4b, RK4c);
+
+  runSimulation("CrankNicolson", crankNicolson, 4.0 * std::numbers::pi, 100, "output_test_ode.txt");
 
   bool write_comparison_files = (argc > 1 && std::string(argv[1]) == "--compare");
 
@@ -212,7 +285,11 @@ int main(int argc, char* argv[])
         runSimulation("ExplicitEuler", explicitEuler, cfg.tend, N, fname("ee")),
         runSimulation("ImplicitEuler", implicitEuler, cfg.tend, N, fname("ie")),
         runSimulation("CrankNicolson", crankNicolson, cfg.tend, N, fname("cn")),
-        runSimulation("ImprovedEuler", improvedEuler, cfg.tend, N, fname("impe"))
+        runSimulation("ImprovedEuler", improvedEuler, cfg.tend, N, fname("impe")),
+        runSimulation("ExplicitRK4", rk4, cfg.tend, N, fname("rk4")),
+        runSimulation("GaussLegendre2", gauss2, cfg.tend, N, fname("gl2")),
+        runSimulation("RadauIIA2", radau2, cfg.tend, N, fname("radau2"))
+      
       };
 
       for (const auto& r : results)
@@ -233,8 +310,30 @@ int main(int argc, char* argv[])
     }
   }
 
-  runOrderMeasurement(rhs);
+    // Build the one-stage methods from their collocation nodes.
+  const Vector<> gauss1c = {0.5};
+  auto [gauss1a, gauss1b] = computeABfromC(gauss1c);
+  ImplicitRungeKutta gauss1(rhs, gauss1a, gauss1b, gauss1c);
 
+  const Vector<> radau1c = {1.0};
+  auto [radau1a, radau1b] = computeABfromC(radau1c);
+  ImplicitRungeKutta radau1(rhs, radau1a, radau1b, radau1c);
+
+  // Reuse the three-stage coefficients verified above.
+  ImplicitRungeKutta gauss3(rhs, gauss3a, gauss3b, Gauss3c);
+  ImplicitRungeKutta radau3(rhs, radau3a, radau3b, radau3c);
+
+  runOrderMeasurement(rhs, {
+    {"ExplicitRK2", &rk2},
+    {"ExplicitRK4", &rk4},
+    {"GaussLegendre1", &gauss1},
+    {"GaussLegendre2", &gauss2},
+    {"GaussLegendre3", &gauss3},
+    {"RadauIIA1", &radau1},
+    {"RadauIIA2", &radau2},
+    {"RadauIIA3", &radau3}
+  });
+  
   return 0;
 }
 #endif
@@ -253,10 +352,30 @@ TEST_CASE("Convergence order verification", "[ode][order]")
   ImplicitEuler ie(rhs);
   ImprovedEuler impe(rhs);
   CrankNicolson cn(rhs);
+  ExplicitRungeKutta rk2(rhs, RK2a, RK2b, RK2c);
+  ExplicitRungeKutta rk4(rhs, RK4a, RK4b, RK4c);
 
-  auto get_order = [&](TimeStepper& stepper, double expected_p) {
-    double err1 = runSimulation("test", stepper, T, 256).l2_error;
-    double err2 = runSimulation("test", stepper, T, 512).l2_error;
+  const Vector<> gauss1c = {0.5};
+  auto [gauss1a, gauss1b] = computeABfromC(gauss1c);
+  ImplicitRungeKutta gauss1(rhs, gauss1a, gauss1b, gauss1c);
+  ImplicitRungeKutta gauss2(rhs, Gauss2a, Gauss2b, Gauss2c);
+  auto [gauss3a, gauss3b] = computeABfromC(Gauss3c);
+  ImplicitRungeKutta gauss3(rhs, gauss3a, gauss3b, Gauss3c);
+
+  const Vector<> radau1c = {1.0};
+  auto [radau1a, radau1b] = computeABfromC(radau1c);
+  ImplicitRungeKutta radau1(rhs, radau1a, radau1b, radau1c);
+  const Vector<> radau2c = {1.0 / 3.0, 1.0};
+  auto [radau2a, radau2b] = computeABfromC(radau2c);
+  ImplicitRungeKutta radau2(rhs, radau2a, radau2b, radau2c);
+  const double sqrt6 = std::sqrt(6.0);
+  const Vector<> radau3c = {(4.0 - sqrt6) / 10.0, (4.0 + sqrt6) / 10.0, 1.0};
+  auto [radau3a, radau3b] = computeABfromC(radau3c);
+  ImplicitRungeKutta radau3(rhs, radau3a, radau3b, radau3c);
+
+  auto get_order = [&](TimeStepper& stepper, double expected_p, int n1 = 256, int n2 = 512) {
+    double err1 = runSimulation("test", stepper, T, n1).l2_error;
+    double err2 = runSimulation("test", stepper, T, n2).l2_error;
     double p = std::log2(err1 / err2);
     REQUIRE_THAT(p, Catch::Matchers::WithinAbs(expected_p, 0.1));
   };
@@ -265,5 +384,28 @@ TEST_CASE("Convergence order verification", "[ode][order]")
   SECTION("Implicit Euler Order 1") { get_order(ie, 1.0); }
   SECTION("Improved Euler Order 2") { get_order(impe, 2.0); }
   SECTION("Crank-Nicolson Order 2") { get_order(cn, 2.0); }
+  SECTION("Explicit RK2 Order 2")   { get_order(rk2, 2.0); }
+  SECTION("Explicit RK4 Order 4")   { get_order(rk4, 4.0, 64, 128); }
+  SECTION("Gauss-Legendre 1 Order 2") { get_order(gauss1, 2.0); }
+  SECTION("Gauss-Legendre 2 Order 4") { get_order(gauss2, 4.0, 64, 128); }
+  SECTION("Gauss-Legendre 3 Order 6") { get_order(gauss3, 6.0, 32, 64); }
+  SECTION("Radau IIA 1 Order 1")      { get_order(radau1, 1.0, 1024, 2048); }
+  SECTION("Radau IIA 2 Order 3")      { get_order(radau2, 3.0, 64, 128); }
+  SECTION("Radau IIA 3 Order 5")      { get_order(radau3, 5.0, 32, 64); }
+}
+
+TEST_CASE("GaussLegendreAD matches GaussLegendre", "[rk][gauss]")
+{
+  for (int s = 1; s <= 5; ++s)
+  {
+    Vector<> c_ref(s), w_ref(s), c_ad(s), w_ad(s);
+    GaussLegendre(c_ref, w_ref);
+    GaussLegendreAD(c_ad, w_ad);
+    for (int j = 0; j < s; ++j)
+    {
+      REQUIRE_THAT(c_ad(j), Catch::Matchers::WithinAbs(c_ref(j), 1e-13));
+      REQUIRE_THAT(w_ad(j), Catch::Matchers::WithinAbs(w_ref(j), 1e-13));
+    }
+  }
 }
 #endif
