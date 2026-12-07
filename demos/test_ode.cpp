@@ -10,6 +10,7 @@
 
 #include <nonlinfunc.hpp>
 #include <timestepper.hpp>
+#include <implicitRK.hpp>
 
 using namespace ASC_ode;
 
@@ -154,7 +155,30 @@ int main(int argc, char* argv[])
   CrankNicolson crankNicolson(rhs);
   ImprovedEuler improvedEuler(rhs);
 
-  runSimulation("CrankNicolson", crankNicolson, 4.0 * std::numbers::pi, 100, "output_test_ode.txt");
+  // 2-stage Gauss-Legendre (tabulated Butcher tableau)
+  ImplicitRungeKutta gauss2(rhs, Gauss2a, Gauss2b, Gauss2c);
+
+  // 3-stage Gauss-Legendre (points tabulated, compute a and b)
+  auto [Gauss3a, Gauss3b] = computeABfromC(Gauss3c);
+  ImplicitRungeKutta gauss3(rhs, Gauss3a, Gauss3b, Gauss3c);
+
+  /*
+  // Gauss-Legendre of arbitrary order
+  int stages = 5;
+  Vector<> c(stages), b1(stages);
+  GaussLegendre(c, b1);
+  auto [a, b] = computeABfromC(c);
+  ImplicitRungeKutta stepper(rhs, a, b, c);
+
+  // Radau IIA of arbitrary order
+  int stages = 5;
+  Vector<> c(stages), b1(stages);
+  GaussRadau(c, b1);
+  auto [a, b] = computeABfromC(c);
+  ImplicitRungeKutta stepper(rhs, a, b, c);
+  */
+
+  runSimulation("Gauss3", gauss3, 4.0 * std::numbers::pi, 100, "output_test_ode.txt");
 
   bool write_comparison_files = (argc > 1 && std::string(argv[1]) == "--compare");
 
