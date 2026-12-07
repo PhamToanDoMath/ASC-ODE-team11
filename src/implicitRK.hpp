@@ -2,9 +2,13 @@
 #define IMPLICITRK_HPP
 
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 #include <tuple>
 
+#include "autodiff.hpp"
+#include "explicitRK.hpp"
+#include "legendre.hpp"
 #include "timestepper.hpp"
 #include <inverse.hpp>
 
@@ -228,6 +232,52 @@ inline void GaussRadau (VectorView<> x, VectorView<> w)
     sum += w(i);
   w(n) = 1-sum;
 }
+
+// Compute Gauss-Legendre points (and optional weights) on [0, 1] by evaluating P_s and P_s'
+// via LegendrePolynomials + AutoDiff<1> and finding the roots with Newton's method.
+inline void GaussLegendreAD (VectorView<> x, VectorView<> w = VectorView<>(0, nullptr))
+{
+  const size_t s = x.size();
+  if (s == 0) return;
+
+  const double tol = 1e-14;
+  const int maxit = 20;
+
+  for (size_t j = 0; j < s; ++j)
+  {
+    // Initial guess on [-1, 1] in descending order: xi_0 > xi_1 > ... > xi_{s-1}
+    double xi = std::cos(std::numbers::pi * (static_cast<double>(j) + 0.75) /
+                         (static_cast<double>(s) + 0.5));
+    double deriv = 0.0;
+
+    int it = 0;
+    for (; it < maxit; ++it)
+    {
+      AutoDiff<1> xi_ad = Variable<0>(xi);
+      auto P = LegendrePolynomials(s, xi_ad);
+      const double val = P[s].value();
+      deriv = P[s].deriv()[0];
+
+      const double delta = val / deriv;
+      xi -= delta;
+      if (std::abs(delta) <= tol)
+      {
+        AutoDiff<1> xi_conv = Variable<0>(xi);
+        deriv = LegendrePolynomials(s, xi_conv)[s].deriv()[0];
+        break;
+      }
+    }
+    if (it == maxit)
+      throw std::runtime_error("GaussLegendreAD: Newton did not converge");
+
+    // Store in ascending order on [0, 1] to match GaussLegendre()
+    const size_t idx = s - 1 - j;
+    x(idx) = 0.5 * (1.0 + xi);
+    if (w.size() == s)
+      w(idx) = 1.0 / ((1.0 - xi * xi) * deriv * deriv);
+  }
+}
+
 }
 
 #endif // IMPLICITRK_HPP
