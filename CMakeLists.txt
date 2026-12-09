@@ -20,6 +20,5 @@ add_executable (demo_legendre demos/demo_legendre.cpp)
 add_executable (demo_pendulum demos/demo_pendulum.cpp)
 target_link_libraries (demo_pendulum PUBLIC nanoblas)
 
-
-
-
+add_executable (demo_adaptive demos/demo_adaptive.cpp)
+target_link_libraries (demo_adaptive PUBLIC nanoblas)
