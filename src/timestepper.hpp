@@ -3,6 +3,10 @@
 
 #include <functional>
 #include <exception>
+#include <algorithm>
+#include <cmath>
+#include <memory>
+#include <stdexcept>
 
 #include "Newton.hpp"
 
@@ -113,8 +117,160 @@ namespace ASC_ode
     }
   };
 
+  // base interface for time-steppers capable of estimating local truncation error
+  class EmbeddedTimeStepper : public TimeStepper
+  {
+    public:
+    using TimeStepper::TimeStepper;
 
-  
+    //advances y by tau using the higher-order approximation and returns the estimated local error
+    virtual double doStepWithError(double tau, VectorView<double> y) = 0;
+
+    //order p of the lower-order approximation used for the error estimate (local error ~ O(tau^(p+1)))
+    virtual int order() const = 0;
+
+    //allows any EmbeddedTimeStepper to be used seamlessly where a standard TimeStepper is expected
+    void doStep(double tau, VectorView<double> y) override
+    {
+      doStepWithError(tau, y);
+    }
+
+  };
+
+  //combines two independent TimeStepper objects:
+  //   stepper1: lower-order method of order p (used for error estimation)
+  //   stepper2: higher-order method (used to advance the solution)
+  class PairedTimeStepper : public EmbeddedTimeStepper
+  {
+    std::shared_ptr<TimeStepper> m_stepper1;
+    std::shared_ptr<TimeStepper> m_stepper2;
+    int m_order;
+    Vector<> m_y1;
+    Vector<> m_y2;
+  public:
+    PairedTimeStepper(std::shared_ptr<NonlinearFunction> rhs,
+                      std::shared_ptr<TimeStepper> stepper1,
+                      std::shared_ptr<TimeStepper> stepper2,
+                      int order)
+      : EmbeddedTimeStepper(rhs),
+        m_stepper1(std::move(stepper1)),
+        m_stepper2(std::move(stepper2)),
+        m_order(order),
+        m_y1(rhs->dimX()),
+        m_y2(rhs->dimX())
+    {}
+
+    double doStepWithError(double tau, VectorView<double> y) override
+    {
+      m_y1 = y;
+      m_y2 = y;
+
+      //if NewtonSolver fails in either implicit stepper, an exception propagates out
+      //before y is modified, allowing SolveODE_Adaptive to halve tau and retry
+      m_stepper1->doStep(tau, m_y1);
+      m_stepper2->doStep(tau, m_y2);
+
+      y = m_y2; //advance with the higher-order solution
+      m_y2 -= m_y1;
+      const double err = norm(m_y2);
+      if (!std::isfinite(err))
+        throw std::runtime_error("PairedTimeStepper: non-finite error estimate");
+
+      return err;
+    }
+
+    int order() const override { return m_order; }
+  };
+
+  struct AdaptiveStats
+  {
+    int accepted_steps = 0;
+    int rejected_steps = 0;
+  };
+
+  //adaptive ODE solver using local error control per step (errest <= tol):
+  //tau_new = tau * clamp(fac * (tol / errest)^(1 / (p + 1)), fac_min, fac_max)
+  inline AdaptiveStats SolveODE_Adaptive(
+      EmbeddedTimeStepper& stepper,
+      double tend, double tau, double tol,
+      VectorView<double> y,
+      std::function<void(double, VectorView<double>)> callback = nullptr)
+  {
+    if (tend < 0.0 || tau <= 0.0 || tol <= 0.0)
+      throw std::invalid_argument("SolveODE_Adaptive: tend, tau, and tol must be positive");
+
+    AdaptiveStats stats;
+    double t = 0.0;
+    const int p = stepper.order();
+    const double fac = 0.9;
+    const double fac_min = 0.2;
+    const double fac_max = 5.0;
+    const double t_eps = 1e-14 * std::max(1.0, tend);
+
+    Vector<> y_old(y.size());
+
+    if (callback)
+      callback(t, y);
+
+    while (t < tend - t_eps)
+    {
+      const double h = std::min(tau, tend - t);
+      y_old = y;
+
+      double errest = 0.0;
+      try
+      {
+        errest = stepper.doStepWithError(h, y);
+      }
+      catch (const std::exception&)
+      {
+        //non-converging Newton iteration (or numerical failure): restore y and halve tau
+        y = y_old;
+        tau = 0.5 * h;
+        stats.rejected_steps++;
+        if (tau < 1e-16 * std::max(1.0, tend))
+          throw std::runtime_error("SolveODE_Adaptive: step-size underflow after solver failure");
+        continue;
+      }
+
+      if (!std::isfinite(errest))
+      {
+        y = y_old;
+        tau = 0.5 * h;
+        stats.rejected_steps++;
+        if (tau < 1e-16 * std::max(1.0, tend))
+          throw std::runtime_error("SolveODE_Adaptive: step-size underflow (non-finite error)");
+        continue;
+      }
+
+      double scale = (errest > 0.0)
+                       ? fac * std::pow(tol / errest, 1.0 / (p + 1))
+                       : fac_max;
+      scale = std::clamp(scale, fac_min, fac_max);
+
+      if (errest <= tol)
+      {
+        t += h;
+        stats.accepted_steps++;
+        if (callback)
+          callback(t, y);
+
+        //preserve step-size growth unless this step was truncated to hit tend
+        if (h == tau || scale < 1.0)
+          tau = h * scale;
+      }
+      else
+      {
+        y = y_old;
+        tau = h * scale;
+        stats.rejected_steps++;
+        if (tau < 1e-16 * std::max(1.0, tend))
+          throw std::runtime_error("SolveODE_Adaptive: step-size underflow");
+      }
+    }
+
+    return stats;
+  }
 
 }
 
