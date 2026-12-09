@@ -90,6 +90,60 @@ public:
   };
 
 
+class ArenstorfOrbit : public NonlinearFunction
+{
+  static constexpr double mu = 0.012277471;
+  static constexpr double mu_hat = 1.0 - mu;
+public:
+  size_t dimX() const override { return 4; }
+  size_t dimF() const override { return 4; }
+
+  void evaluate(VectorView<double> x, VectorView<double> f) const override
+  {
+    const double d1x = x(0) + mu;
+    const double d2x = x(0) - mu_hat;
+    const double y = x(1);
+
+    const double r1_sq = d1x * d1x + y * y;
+    const double r2_sq = d2x * d2x + y * y;
+    const double N1 = r1_sq * std::sqrt(r1_sq);
+    const double N2 = r2_sq * std::sqrt(r2_sq);
+
+    f(0) = x(2);
+    f(1) = x(3);
+    f(2) = x(0) + 2.0 * x(3) - mu_hat * d1x / N1 - mu * d2x / N2;
+    f(3) = x(1) - 2.0 * x(2) - mu_hat * y / N1 - mu * y / N2;
+  }
+
+  void evaluateDeriv(VectorView<double> x, MatrixView<double> df) const override
+  {
+    const double d1x = x(0) + mu;
+    const double d2x = x(0) - mu_hat;
+    const double y = x(1);
+
+    const double r1_sq = d1x * d1x + y * y;
+    const double r2_sq = d2x * d2x + y * y;
+    const double N1_5 = r1_sq * r1_sq * std::sqrt(r1_sq);
+    const double N2_5 = r2_sq * r2_sq * std::sqrt(r2_sq);
+
+    const double dFx_dx = 1.0 - mu_hat * (y * y - 2.0 * d1x * d1x) / N1_5
+                              - mu * (y * y - 2.0 * d2x * d2x) / N2_5;
+    const double dFx_dy = 3.0 * mu_hat * d1x * y / N1_5
+                        + 3.0 * mu * d2x * y / N2_5;
+    const double dFy_dy = 1.0 - mu_hat * (d1x * d1x - 2.0 * y * y) / N1_5
+                              - mu * (d2x * d2x - 2.0 * y * y) / N2_5;
+
+    df = 0.0;
+    df(0, 2) = 1.0;
+    df(1, 3) = 1.0;
+    df(2, 0) = dFx_dx;
+    df(2, 1) = dFx_dy;
+    df(2, 3) = 2.0;
+    df(3, 0) = dFx_dy;
+    df(3, 1) = dFy_dy;
+    df(3, 2) = -2.0;
+  }
+};
 
 void verifyBogackiShampineOrders()
 {
@@ -221,10 +275,124 @@ void testToleranceScaling()
   }
 }
 
+void solveArenstorfOrbit()
+{
+  std::cout << "\n====================================================================\n";
+  std::cout << "  4. ARENSTORF ORBIT: ADAPTIVE BS32 VS. CONSTANT-STEP RK4\n";
+  std::cout << "====================================================================\n";
+
+  auto rhs = std::make_shared<ArenstorfOrbit>();
+  const double T = 17.0652166;
+  const double earth_moon_km = 384000.0;
+  const double x1_0 = 0.994;
+  const double x2_0 = 0.0;
+  const double v1_0 = 0.0;
+  const double v2_0 = -2.0015851063790825;
+
+  auto posErrorKm = [&](const Vector<>& y) {
+    return earth_moon_km * std::hypot(y(0) - x1_0, y(1) - x2_0);
+  };
+
+  // --- Adaptive Bogacki-Shampine 3(2) ---
+  ExplicitRungeKutta bs32(rhs, BS32a, BS32b, BS32bhat, BS32c, BS32order);
+  const double tol = 5e-8; // achieves < 1 km accuracy at t = T
+  Vector<> y_adapt = { x1_0, x2_0, v1_0, v2_0 };
+
+  std::ofstream out_adapt("output_arenstorf_adaptive.txt");
+  out_adapt << "# t  tau  x1  x2  v1  v2\n";
+  double t_prev = 0.0;
+  double tau_min = 1e9;
+  double tau_max = 0.0;
+
+  auto stats = SolveODE_Adaptive(bs32, T, 1e-4, tol, y_adapt,
+    [&](double t, VectorView<double> y) {
+      const double dt = t - t_prev;
+      if (dt > 0.0)
+      {
+        tau_min = std::min(tau_min, dt);
+        tau_max = std::max(tau_max, dt);
+        out_adapt << std::scientific << std::setprecision(12)
+                  << t << "  " << dt << "  "
+                  << y(0) << "  " << y(1) << "  " << y(2) << "  " << y(3) << "\n";
+      }
+      t_prev = t;
+    });
+
+  const double err_adapt_km = posErrorKm(y_adapt);
+  std::cout << "Adaptive Bogacki-Shampine (tol = " << std::scientific << std::setprecision(1) << tol << "):\n"
+            << "  Accepted steps: " << stats.accepted_steps
+            << ", Rejected steps: " << stats.rejected_steps << "\n"
+            << "  Step size range: [" << std::setprecision(3) << tau_min
+            << ", " << tau_max << "]\n"
+            << "  Position error at T: " << std::fixed << std::setprecision(4)
+            << err_adapt_km << " km (target: < 1.0 km)\n";
+
+  // --- Constant-step Classical RK4 comparison ---
+  ExplicitRungeKutta rk4(rhs, RK4a, RK4b, RK4c);
+
+  auto evalRK4 = [&](int N, const std::string& filename = "") {
+    const double tau = T / N;
+    Vector<> y = { x1_0, x2_0, v1_0, v2_0 };
+    std::ofstream out;
+    if (!filename.empty())
+    {
+      out.open(filename);
+      out << "# t  x1  x2  v1  v2\n";
+      out << std::scientific << std::setprecision(12)
+          << 0.0 << "  " << y(0) << "  " << y(1) << "  " << y(2) << "  " << y(3) << "\n";
+    }
+    const int stride = std::max(1, N / 2500);
+    for (int i = 0; i < N; ++i)
+    {
+      rk4.doStep(tau, y);
+      if (out.is_open() && ((i + 1) % stride == 0 || i + 1 == N))
+      {
+        out << std::scientific << std::setprecision(12)
+            << (i + 1) * tau << "  " << y(0) << "  " << y(1) << "  " << y(2) << "  " << y(3) << "\n";
+      }
+    }
+    return posErrorKm(y);
+  };
+
+  //first evaluate RK4 with the exact same step count as adaptive BS32
+  const double err_rk4_equal = evalRK4(stats.accepted_steps, "output_arenstorf_rk4_equal_steps.txt");
+  std::cout << "\nConstant-step RK4 with equal step budget (N = " << stats.accepted_steps << "):\n"
+            << "  Position error at T: " << std::fixed << std::setprecision(2)
+            << err_rk4_equal << " km\n";
+
+  //bracket and bisect to find the minimum constant N needed by RK4 for <= 1 km accuracy
+  int n_low = stats.accepted_steps;
+  int n_high = n_low * 2;
+  while (evalRK4(n_high) > 1.0)
+  {
+    n_low = n_high;
+    n_high *= 2;
+  }
+
+  for (int it = 0; it < 14; ++it)
+  {
+    const int n_mid = n_low + (n_high - n_low) / 2;
+    if (evalRK4(n_mid) <= 1.0)
+      n_high = n_mid;
+    else
+      n_low = n_mid;
+  }
+
+  const double err_rk4_min = evalRK4(n_high, "output_arenstorf_rk4_1km.txt");
+  std::cout << "\nMinimum constant-step RK4 for <= 1.0 km accuracy:\n"
+            << "  Required constant steps N_RK4 = " << n_high
+            << " (tau = " << std::scientific << std::setprecision(4) << (T / n_high) << ")\n"
+            << "  Position error at T: " << std::fixed << std::setprecision(4)
+            << err_rk4_min << " km\n"
+            << "  Speedup factor (N_RK4 / N_BS32): " << std::setprecision(1)
+            << static_cast<double>(n_high) / stats.accepted_steps << "x fewer steps\n";
+}
+
 int main()
 {
   verifyBogackiShampineOrders();
   testNewtonFailureRecovery();
   testToleranceScaling();
+  solveArenstorfOrbit();
   return 0;
 }
