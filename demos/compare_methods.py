@@ -9,6 +9,27 @@ def load(tag):
     return np.loadtxt(f"output_{tag}.txt")
 
 
+def plot_convergence(out_dir):
+    data = np.genfromtxt("convergence_2pi.csv", delimiter=",", names=True,
+                         dtype=None, encoding="utf-8")
+    fig, ax = plt.subplots(figsize=(8, 5))
+    for name, label, marker in [
+        ("ExplicitEuler", "Explicit Euler", "o"),
+        ("ImplicitEuler", "Implicit Euler", "+"),
+        ("ImprovedEuler", "Improved Euler", "s"),
+        ("CrankNicolson", "Crank–Nicolson", "^"),
+    ]:
+        rows = data[data["method"] == name]
+        ax.loglog(rows["tau"], rows["error"], marker=marker, label=label)
+    ax.set(title=r"Unit mass–spring oscillator at $T=2\pi$",
+           xlabel=r"Step size $\tau=2\pi/N$", ylabel="Final-state error (Euclidean norm)")
+    ax.legend()
+    ax.grid(True, which="major", alpha=0.3)
+    fig.tight_layout()
+    fig.savefig(os.path.join(out_dir, "convergence_2pi.png"), dpi=160)
+    plt.close(fig)
+
+
 def main():
     out_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "docs", "pictures"))
     os.makedirs(out_dir, exist_ok=True)
@@ -106,6 +127,7 @@ def main():
     fig.tight_layout()
     fig.savefig(os.path.join(out_dir, "comparison_energy_and_error.png"), dpi=160)
     plt.close(fig)
+    plot_convergence(out_dir)
     print("Saved comparison plots to", out_dir)
 
 

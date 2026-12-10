@@ -150,6 +150,88 @@ spring is along its cycle at the final time.
 
 ![Mechanical energy over time and final error versus step size](pictures/comparison_energy_and_error.png)
 
+### Exercise 17.4.1 — Convergence over one spring period
+
+With $m=k=1$ and initial state $(1,0)$, the exact solution is
+$y(t)=(\cos t,-\sin t)$. At $T=2\pi$ the spring returns to its starting
+state. For each of the nine step counts $N=2^4,\ldots,2^{12}$, we measured
+$e_N=\|y_N-y(T)\|_2$ with $\tau=T/N$. The observed order is
+$p=\log_2(e_N/e_{2N})$. The spring comparison commands above write these
+measurements to `build/convergence_2pi.csv` and regenerate this figure.
+
+![Final-state error versus step size on logarithmic axes for four methods over one spring period](pictures/convergence_2pi.png)
+
+| Method | Error at 2048 steps | Error at 4096 steps | Observed order |
+|---|---:|---:|---:|
+| Explicit Euler | 9.6849e-3 | 4.8308e-3 | 1.00 |
+| Implicit Euler | 9.5920e-3 | 4.8075e-3 | 1.00 |
+| Improved Euler | 9.8566e-6 | 2.4642e-6 | 2.00 |
+| Crank–Nicolson | 4.9283e-6 | 1.2321e-6 | 2.00 |
+
+For the spring modes $\lambda=\pm i$, Explicit Euler amplifies the
+oscillation at every step and Implicit Euler damps it. Crank–Nicolson has
+unit amplification magnitude and preserves energy, but its phase error
+still produces a nonzero final-state error. Halving the step approximately
+halves the error for both Euler methods of order one and reduces it by a
+factor of four for Improved Euler and Crank–Nicolson.
+
+### Running the convergence tests
+
+The Catch2 tests check that each observed order is within $0.1$ of its
+theoretical value. They cover the four spring methods above, explicit RK2
+and RK4, Gauss–Legendre and Radau IIA with one to three stages, and both
+weight vectors of Bogacki–Shampine 3(2). The higher-order methods use
+step counts for which the error is still above floating-point roundoff.
+With Catch2 version 3 installed, run from the project root:
+
+```bash
+cmake -S . -B build -DASC_ODE_BUILD_TESTS=ON
+cmake --build build --target ode_tests
+ctest --test-dir build --output-on-failure
+```
+
+### Exercise 17.4.1 — RC circuit and stiffness
+
+For a series resistor and capacitor, Kirchhoff’s voltage law gives
+$U_0=RI+U_C$. Substituting $I=C\,dU_C/dt$ and $U_0(t)=\cos(100\pi t)$
+gives $RC\,U_C'+U_C=\cos(100\pi t)$. To use the autonomous time-steppers
+we store voltage and time in the state $y=(u,s)$:
+
+$$
+u'=\frac{\cos(100\pi s)-u}{RC},\qquad s'=1,\qquad (u(0),s(0))=(0,0).
+$$
+
+We integrated one source period, $T=0.02$ s. The table gives the final
+capacitor voltage in volts. With $a=100\pi RC$, the analytical reference
+at one period is $u(T)=(1-e^{-T/(RC)})/(1+a^2)$.
+
+| $R$ (Ω) | $C$ (F) | $N$ | Step (ms) | Explicit Euler | Implicit Euler | Crank–Nicolson | Exact |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 1 | 80 | 0.25 | −2.27526e-6 | 2.67487e-6 | 2.00421e-7 | 2.00627e-07 |
+| 1 | 1 | 200 | 0.10 | −7.89530e-7 | 1.19052e-6 | 2.00594e-7 | 2.00627e-07 |
+| 100 | 1e-6 | 80 | 0.25 | −1.22295e14 | 0.997788 | 0.999013 | 0.999014 |
+| 100 | 1e-6 | 200 | 0.10 | 0.999507 | 0.998523 | 0.999014 | 0.999014 |
+
+The decaying circuit mode has $\lambda=-1/(RC)$. For $z=\tau\lambda$,
+the three amplification factors are $g_{\rm EE}=1+z$,
+$g_{\rm IE}=1/(1-z)$ and $g_{\rm CN}=(1+z/2)/(1-z/2)$.
+For $R=C=1$, both steps have $|z|\ll 1$. For $R=100$ Ω and
+$C=10^{-6}$ F, the transient decays on a time scale of $0.1$ ms while the
+source period is $20$ ms. This is the stiff case. With 80 steps,
+$z=-2.5$ and Explicit Euler multiplies a perturbation by $-1.5$ each
+step, explaining the alternating growth. With 200 steps, $z=-1$ and
+Explicit Euler is stable. Both implicit methods stay stable for either
+step size. At $z=-2.5$, Implicit Euler damps the transient by a factor
+of $2/7$ per step, while Crank–Nicolson gives a small alternating
+transient with factor $-1/9$.
+
+To reproduce all twelve trajectories from the project root:
+
+```bash
+cmake --build build --target demo_rc
+./build/demo_rc > build/rc_trajectories.csv
+```
+
 ## Automatic differentiation
 
 `AutoDiff`, defined in `src/autodiff.hpp`, stores a value and its derivatives with respect to the inputs. `AutoDiff<2>` tracks two inputs. Use `Variable<0>` for the first input and `Variable<1>` for the second.

@@ -25,3 +25,13 @@ target_link_libraries (demo_adaptive PUBLIC nanoblas)
 
 add_executable (demo_rc demos/demo_rc.cpp)
 target_link_libraries (demo_rc PUBLIC nanoblas)
+
+option(ASC_ODE_BUILD_TESTS "Build the Catch2 verification tests" OFF)
+if(ASC_ODE_BUILD_TESTS)
+  enable_testing()
+  find_package(Catch2 3 REQUIRED)
+  add_executable(ode_tests demos/test_ode.cpp)
+  target_compile_definitions(ode_tests PRIVATE CATCH_CONFIG_MAIN)
+  target_link_libraries(ode_tests PRIVATE nanoblas Catch2::Catch2WithMain)
+  add_test(NAME ode_tests COMMAND ode_tests)
+endif()
