@@ -22,3 +22,6 @@ target_link_libraries (demo_pendulum PUBLIC nanoblas)
 
 add_executable (demo_adaptive demos/demo_adaptive.cpp)
 target_link_libraries (demo_adaptive PUBLIC nanoblas)
+
+add_executable (demo_rc demos/demo_rc.cpp)
+target_link_libraries (demo_rc PUBLIC nanoblas)
