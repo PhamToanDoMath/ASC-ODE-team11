@@ -165,7 +165,15 @@ cmake --build build --target demo_autodiff
 ./build/demo_autodiff
 ```
 
-The demo prints its results in the terminal. For example, dividing `x = 1` by `y = 2` gives:
+The demo prints its results in the terminal. For the quotient $f(x,y)=x/y$,
+the two derivatives are:
+
+$$
+\frac{\partial f}{\partial x} = \frac{1}{y}, \qquad
+\frac{\partial f}{\partial y} = -\frac{x}{y^2}.
+$$
+
+With `x = 1` and `y = 2`, the demo prints:
 
 ```text
 quotient = Value: 0.5, Deriv: [0.5, -0.25]
@@ -176,6 +184,14 @@ The derivative entries are with respect to `x` and `y`, in that order.
 ## Legendre polynomials
 
 `LegendrePolynomials`, defined in `src/legendre.hpp`, evaluates the polynomials from degree zero through a chosen degree at a point `x`.
+
+The first two polynomials are $P_0(x)=1$ and $P_1(x)=x$. Each later
+polynomial is calculated from the previous two:
+
+$$
+P_n(x)=\frac{(2n-1)xP_{n-1}(x)-(n-1)P_{n-2}(x)}{n},
+\qquad n\geq 2.
+$$
 
 The `demo_legendre` program evaluates degrees 0 through 5 at 201 equally spaced points from −1 to 1. It uses `AutoDiff` to calculate their first derivatives.
 
@@ -193,7 +209,42 @@ Each row in `build/legendre.txt` contains `x`, the six polynomial values, and th
 
 ![Legendre polynomial values and first derivatives for degrees 0 through 5](pictures/legendre.png)
 
+## Nonlinear pendulum
 
+The `demo_pendulum` program tracks the angle $\alpha$ and angular
+velocity $\omega$. Their rates of change are:
+
+$$
+\alpha' = \omega, \qquad \omega' = -\frac{g}{\ell}\sin(\alpha),
+$$
+
+where $g$ is gravitational acceleration and $\ell$ is the pendulum length.
+The demo uses `AutoDiff` to differentiate these two rates with respect to
+the angle and angular velocity. Newton’s method uses those derivatives
+to find the next state in Implicit Euler and Crank–Nicolson. The demo
+checks them against hand-derived formulas and numerical estimates.
+
+With CMake already configured in `build/`, run these commands from
+the project root:
+
+```bash
+cmake --build build --target demo_pendulum
+cd build
+./demo_pendulum
+```
+
+The AutoDiff derivatives agree with the hand-derived formulas at all
+four test states. The largest difference from the numerical estimates
+is about $1.5 \times 10^{-8}$.
+
+The demo then releases the pendulum from an angle of 2 radians with
+zero angular velocity and simulates 10 seconds using 1,000 steps.
+The model has no friction, so its exact motion keeps the same energy.
+Explicit Euler ends with about 140% of the starting energy, while
+Implicit Euler retains about 54%. Improved Euler and Crank–Nicolson
+both end close to the starting energy in this run. The Crank–Nicolson
+run also writes the time, angle, and angular velocity to
+`build/output_pendulum_cn.txt`.
 
 ## Runge–Kutta methods
 
