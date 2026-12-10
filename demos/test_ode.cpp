@@ -92,7 +92,8 @@ SimResult runSimulation(const std::string& name,
 
 void runOrderMeasurement(
     std::shared_ptr<NonlinearFunction> rhs,
-    const std::vector<std::pair<std::string, TimeStepper*>>& rkMethods)
+    const std::vector<std::pair<std::string, TimeStepper*>>& rkMethods,
+    std::ostream* csv = nullptr)
 {
   ExplicitEuler explicitEuler(rhs);
   ImplicitEuler implicitEuler(rhs);
@@ -105,6 +106,8 @@ void runOrderMeasurement(
     {"ImprovedEuler", &improvedEuler},
     {"CrankNicolson", &crankNicolson}
   };
+  if (csv)
+    *csv << "method,N,tau,error\n" << std::setprecision(16);
   methods.insert(methods.end(), rkMethods.begin(), rkMethods.end());
   const double T = 2.0 * std::numbers::pi;
 
@@ -132,6 +135,9 @@ void runOrderMeasurement(
                 << std::scientific << std::setprecision(4)
                 << std::setw(14) << res.tau
                 << std::setw(16) << res.l2_error;
+
+      if (csv)
+        *csv << name << ',' << N << ',' << res.tau << ',' << res.l2_error << '\n';
 
       if (k > 4)
       {
@@ -323,6 +329,12 @@ int main(int argc, char* argv[])
   ImplicitRungeKutta gauss3(rhs, gauss3a, gauss3b, Gauss3c);
   ImplicitRungeKutta radau3(rhs, radau3a, radau3b, radau3c);
 
+  std::ofstream convergence;
+  if (write_comparison_files)
+  {
+    convergence.exceptions(std::ios::failbit | std::ios::badbit);
+    convergence.open("convergence_2pi.csv");
+  }
   runOrderMeasurement(rhs, {
     {"ExplicitRK2", &rk2},
     {"ExplicitRK4", &rk4},
@@ -332,7 +344,7 @@ int main(int argc, char* argv[])
     {"RadauIIA1", &radau1},
     {"RadauIIA2", &radau2},
     {"RadauIIA3", &radau3}
-  });
+  }, write_comparison_files ? &convergence : nullptr);
   
   return 0;
 }
@@ -386,6 +398,14 @@ TEST_CASE("Convergence order verification", "[ode][order]")
   SECTION("Crank-Nicolson Order 2") { get_order(cn, 2.0); }
   SECTION("Explicit RK2 Order 2")   { get_order(rk2, 2.0); }
   SECTION("Explicit RK4 Order 4")   { get_order(rk4, 4.0, 64, 128); }
+  SECTION("Bogacki-Shampine propagation weights have order 3") {
+    ExplicitRungeKutta method(rhs, BS32a, BS32b, BS32c);
+    get_order(method, 3.0);
+  }
+  SECTION("Bogacki-Shampine embedded weights have order 2") {
+    ExplicitRungeKutta method(rhs, BS32a, BS32bhat, BS32c);
+    get_order(method, 2.0);
+  }
   SECTION("Gauss-Legendre 1 Order 2") { get_order(gauss1, 2.0); }
   SECTION("Gauss-Legendre 2 Order 4") { get_order(gauss2, 4.0, 64, 128); }
   SECTION("Gauss-Legendre 3 Order 6") { get_order(gauss3, 6.0, 32, 64); }
