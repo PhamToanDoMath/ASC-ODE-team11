@@ -120,8 +120,52 @@ namespace ASC_ode
   // base interface for time-steppers capable of estimating local truncation error
   class EmbeddedTimeStepper : public TimeStepper
   {
+    double m_atol = 0.0;
+    double m_rtol = 0.0;
+    bool m_use_scaled_error = false;
+  protected:
+    double computeErrorNorm(VectorView<double> y_old,
+                            VectorView<double> y_high,
+                            VectorView<double> y_low) const
+    {
+      const size_t d = y_high.size();
+      if (!m_use_scaled_error)
+      {
+        double sum_sq = 0.0;
+        for (size_t k = 0; k < d; ++k)
+        {
+          const double diff = y_high(k) - y_low(k);
+          sum_sq += diff * diff;
+        }
+        return std::sqrt(sum_sq);
+      }
+
+      double sum_sq = 0.0;
+      for (size_t k = 0; k < d; ++k)
+      {
+        const double sc = m_atol + m_rtol * std::max(std::abs(y_old(k)), std::abs(y_high(k)));
+        const double ratio = (y_high(k) - y_low(k)) / sc;
+        sum_sq += ratio * ratio;
+      }
+      return std::sqrt(sum_sq / static_cast<double>(d));
+    }
     public:
     using TimeStepper::TimeStepper;
+
+    //enable component-wise scaled RMS error norm (compare against tol = 1.0 in SolveODE_Adaptive)
+    void setScaledError(double atol, double rtol)
+    {
+      if (atol < 0.0 || rtol < 0.0 || (atol == 0.0 && rtol == 0.0))
+        throw std::invalid_argument("EmbeddedTimeStepper: invalid atol/rtol");
+      m_atol = atol;
+      m_rtol = rtol;
+      m_use_scaled_error = true;
+    }
+
+    void disableScaledError()
+    {
+      m_use_scaled_error = false;
+    }
 
     //advances y by tau using the higher-order approximation and returns the estimated local error
     virtual double doStepWithError(double tau, VectorView<double> y) = 0;
@@ -170,11 +214,10 @@ namespace ASC_ode
       m_stepper1->doStep(tau, m_y1);
       m_stepper2->doStep(tau, m_y2);
 
-      y = m_y2; //advance with the higher-order solution
-      m_y2 -= m_y1;
-      const double err = norm(m_y2);
+      const double err = computeErrorNorm(y, m_y2, m_y1);
       if (!std::isfinite(err))
         throw std::runtime_error("PairedTimeStepper: non-finite error estimate");
+      y = m_y2; //advance with the higher-order solution
 
       return err;
     }

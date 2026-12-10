@@ -145,6 +145,64 @@ public:
   }
 };
 
+class Oregonator : public NonlinearFunction
+{
+  static constexpr double k1 = 1.34;
+  static constexpr double k2 = 1.6e9;
+  static constexpr double k3 = 8.0e3;
+  static constexpr double k4 = 4.0e7;
+  static constexpr double k5 = 1.0;
+public:
+  size_t dimX() const override { return 5; }
+  size_t dimF() const override { return 5; }
+
+  void evaluate(VectorView<double> c, VectorView<double> f) const override
+  {
+    const double r1 = k1 * c(0) * c(1);
+    const double r2 = k2 * c(1) * c(2);
+    const double r3 = k3 * c(0) * c(2);
+    const double r4 = k4 * c(2) * c(2);
+    const double r5 = k5 * c(4);
+
+    f(0) = -r1 - r3 + r4;
+    f(1) = -r1 - r2 + r5;
+    f(2) =  r1 - r2 + r3 - 2.0 * r4;
+    f(3) =  r1 + 2.0 * r2 + r4;
+    f(4) =  r3 - r5;
+  }
+
+  void evaluateDeriv(VectorView<double> c, MatrixView<double> df) const override
+  {
+    df = 0.0;
+
+    // Row 0: c1' = -k1*c1*c2 - k3*c1*c3 + k4*c3^2
+    df(0, 0) = -k1 * c(1) - k3 * c(2);
+    df(0, 1) = -k1 * c(0);
+    df(0, 2) = -k3 * c(0) + 2.0 * k4 * c(2);
+
+    // Row 1: c2' = -k1*c1*c2 - k2*c2*c3 + k5*c5
+    df(1, 0) = -k1 * c(1);
+    df(1, 1) = -k1 * c(0) - k2 * c(2);
+    df(1, 2) = -k2 * c(1);
+    df(1, 4) =  k5;
+
+    // Row 2: c3' = k1*c1*c2 - k2*c2*c3 + k3*c1*c3 - 2*k4*c3^2
+    df(2, 0) =  k1 * c(1) + k3 * c(2);
+    df(2, 1) =  k1 * c(0) - k2 * c(2);
+    df(2, 2) = -k2 * c(1) + k3 * c(0) - 4.0 * k4 * c(2);
+
+    // Row 3: c4' = k1*c1*c2 + 2*k2*c2*c3 + k4*c3^2
+    df(3, 0) =  k1 * c(1);
+    df(3, 1) =  k1 * c(0) + 2.0 * k2 * c(2);
+    df(3, 2) =  2.0 * k2 * c(1) + 2.0 * k4 * c(2);
+
+    // Row 4: c5' = k3*c1*c3 - k5*c5
+    df(4, 0) =  k3 * c(2);
+    df(4, 2) =  k3 * c(0);
+    df(4, 4) = -k5;
+  }
+};
+
 void verifyBogackiShampineOrders()
 {
   std::cout << "====================================================================\n";
@@ -388,11 +446,97 @@ void solveArenstorfOrbit()
             << static_cast<double>(n_high) / stats.accepted_steps << "x fewer steps\n";
 }
 
+void solveOregonator()
+{
+  std::cout << "\n====================================================================\n";
+  std::cout << "  5. OREGONATOR (STIFF): EXPLICIT BS32 VS. IMPLICIT IE + RADAU IIA2\n";
+  std::cout << "====================================================================\n";
+
+  auto rhs = std::make_shared<Oregonator>();
+  const double tend = 300.0;
+  const double atol = 1e-12;
+  const double rtol = 1e-6;
+  const double tol = 1.0; // scaled error norm is compared against tol = 1.0
+
+  auto runMethod = [&](const std::string& label,
+                       EmbeddedTimeStepper& stepper,
+                       double tau0,
+                       const std::string& filename)
+  {
+    stepper.setScaledError(atol, rtol);
+    Vector<> c = { 0.05, 1e-4, 1e-10, 0.1, 1e-4 };
+
+    std::ofstream out(filename);
+    out << "# t  tau  c1  c2  c3  c4  c5\n";
+
+    double t_prev = 0.0;
+    double t_last_logged = -1.0;
+    double tau_min = 1e9;
+    double tau_max = 0.0;
+
+    const auto t_start = std::chrono::steady_clock::now();
+    auto stats = SolveODE_Adaptive(stepper, tend, tau0, tol, c,
+      [&](double t, VectorView<double> y) {
+        const double dt = (t > 0.0) ? (t - t_prev) : tau0;
+        if (t > 0.0)
+        {
+          tau_min = std::min(tau_min, dt);
+          tau_max = std::max(tau_max, dt);
+        }
+        // Thin output for explicit BS32 (millions of steps) while logging every implicit step
+        if (t == 0.0 || t >= tend - 1e-11 || (t - t_last_logged) >= 0.01)
+        {
+          out << std::scientific << std::setprecision(10)
+              << t << "  " << dt << "  "
+              << y(0) << "  " << y(1) << "  " << y(2) << "  " << y(3) << "  " << y(4) << "\n";
+          t_last_logged = t;
+        }
+        t_prev = t;
+      });
+    const auto t_end = std::chrono::steady_clock::now();
+    const double elapsed_ms = std::chrono::duration<double, std::milli>(t_end - t_start).count();
+
+    std::cout << "\n--- " << label << " ---\n"
+              << "  Accepted steps: " << stats.accepted_steps
+              << ", Rejected steps: " << stats.rejected_steps
+              << " (Total attempts: " << (stats.accepted_steps + stats.rejected_steps) << ")\n"
+              << "  Step size range: [" << std::scientific << std::setprecision(3)
+              << tau_min << ", " << tau_max << "]\n"
+              << "  Wall-clock time: " << std::fixed << std::setprecision(1) << elapsed_ms << " ms\n"
+              << "  Final c(300) = (" << std::scientific << std::setprecision(4)
+              << c(0) << ", " << c(1) << ", " << c(2) << ", " << c(3) << ", " << c(4) << ")\n";
+
+    return stats;
+  };
+
+  // 1. Implicit L-stable pair: Implicit Euler (order 1) + 2-stage Radau IIA (order 3)
+  auto ie = std::make_shared<ImplicitEuler>(rhs);
+  const Vector<> radau2c = { 1.0 / 3.0, 1.0 };
+  auto [radau2a, radau2b] = computeABfromC(radau2c);
+  auto radau2 = std::make_shared<ImplicitRungeKutta>(rhs, radau2a, radau2b, radau2c);
+  PairedTimeStepper implicit_pair(rhs, ie, radau2, 1);
+
+  auto stats_imp = runMethod("Implicit Euler + Radau IIA (2-stage, L-stable)",
+                             implicit_pair, 1e-6, "output_oregonator_implicit.txt");
+
+  // 2. Explicit Bogacki-Shampine 3(2) pair
+  ExplicitRungeKutta bs32(rhs, BS32a, BS32b, BS32bhat, BS32c, BS32order);
+
+  auto stats_exp = runMethod("Explicit Bogacki-Shampine 3(2)",
+                             bs32, 1e-6, "output_oregonator_bs32.txt");
+
+  std::cout << "\nStep-count ratio (Explicit BS32 / Implicit IE+RadauIIA2): "
+            << std::fixed << std::setprecision(1)
+            << static_cast<double>(stats_exp.accepted_steps) / stats_imp.accepted_steps
+            << "x more accepted steps for explicit BS32\n";
+}
+
 int main()
 {
   verifyBogackiShampineOrders();
   testNewtonFailureRecovery();
   testToleranceScaling();
   solveArenstorfOrbit();
+  solveOregonator();
   return 0;
 }

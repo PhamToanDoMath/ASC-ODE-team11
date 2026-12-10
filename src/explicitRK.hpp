@@ -21,7 +21,8 @@ namespace ASC_ode {
     int m_n;
     Vector<> m_k;
     Vector<> m_ytmp;
-    Vector<> m_ydiff;
+    Vector<> m_yold;
+    Vector<> m_ylow;
 
     void validateTableau() const
     {
@@ -59,7 +60,7 @@ namespace ASC_ode {
       : EmbeddedTimeStepper(rhs), m_a(a), m_b(b), m_bhat(b), m_c(c),
         m_embedded(false), m_order(0),
         m_stages(static_cast<int>(c.size())), m_n(static_cast<int>(rhs->dimX())),
-        m_k(m_stages * m_n), m_ytmp(m_n), m_ydiff(m_n)
+        m_k(m_stages * m_n), m_ytmp(m_n), m_yold(m_n), m_ylow(m_n)
     {
       validateTableau();
     }
@@ -71,7 +72,7 @@ namespace ASC_ode {
       : EmbeddedTimeStepper(rhs), m_a(a), m_b(b), m_bhat(bhat), m_c(c),
         m_embedded(true), m_order(order),
         m_stages(static_cast<int>(c.size())), m_n(static_cast<int>(rhs->dimX())),
-        m_k(m_stages * m_n), m_ytmp(m_n), m_ydiff(m_n)
+        m_k(m_stages * m_n), m_ytmp(m_n), m_yold(m_n), m_ylow(m_n)
     {
       validateTableau();
     }
@@ -89,21 +90,20 @@ namespace ASC_ode {
     {
       if (!m_embedded)
         throw std::logic_error("ExplicitRungeKutta: doStepWithError requires embedded weights bhat");
-
+      
+      m_yold = y;
       computeStages(tau, y);
 
-      m_ydiff = 0.0;
+      m_ylow = y
       for (int j = 0; j < m_stages; ++j)
       {
         if (m_b(j) != 0.0)
           y += (tau * m_b(j)) * m_k.range(j * m_n, (j + 1) * m_n);
-
-        const double db = m_b(j) - m_bhat(j);
-        if (db != 0.0)
-          m_ydiff += (tau * db) * m_k.range(j * m_n, (j + 1) * m_n);
+        if (m_bhat(j) != 0.0)
+          m_ylow += (tau * m_bhat(j)) * m_k.range(j * m_n, (j + 1) * m_n);
       }
 
-      return norm(m_ydiff);
+      return computeErrorNorm(m_yold, y, m_ylow);;
     }
 
     int order() const override

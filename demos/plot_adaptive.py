@@ -60,6 +60,50 @@ def main():
     fig.savefig(os.path.join(out_dir, "arenstorf_timestep.png"), dpi=160)
     plt.close(fig)
 
+    # 4. Oregonator concentrations on [0, 300] (logarithmic scale)
+    oreg_imp = np.loadtxt("output_oregonator_implicit.txt")
+    oreg_exp = np.loadtxt("output_oregonator_bs32.txt")
+
+    species = [
+        (2, "$c_1\\;([\\mathrm{BrO}_3^-])$", "#1f77b4"),
+        (3, "$c_2\\;([\\mathrm{Br}^-])$",     "#ff7f0e"),
+        (4, "$c_3\\;([\\mathrm{HBrO}_2])$",   "#2ca02c"),
+        (5, "$c_4\\;([\\mathrm{HOBr}])$",     "#d62728"),
+        (6, "$c_5\\;([\\mathrm{Ce}^{4+}])$",  "#9467bd"),
+    ]
+
+    fig, ax = plt.subplots(figsize=(10, 5.5))
+    for col, label, color in species:
+        ax.semilogy(oreg_imp[:, 0], np.maximum(oreg_imp[:, col], 1e-15),
+                    "-", color=color, linewidth=1.6, label=label)
+        ax.semilogy(oreg_exp[::200, 0], np.maximum(oreg_exp[::200, col], 1e-15),
+                    "o", color=color, markersize=2.5, alpha=0.55)
+
+    ax.set_xlabel("Time $t$")
+    ax.set_ylabel("Concentration $c_i(t)$ (log scale)")
+    ax.set_title("Oregonator Belousov-Zhabotinsky Oscillations ($t \\in [0, 300]$, solid: IE+RadauIIA2, dots: BS32)")
+    ax.set_ylim(1e-12, 1.0)
+    ax.grid(True, which="both", alpha=0.35)
+    ax.legend(loc="upper right", ncol=3, fontsize=9)
+    fig.tight_layout()
+    fig.savefig(os.path.join(out_dir, "oregonator_concentrations.png"), dpi=160)
+    plt.close(fig)
+
+    # 5. Oregonator adaptive step-size comparison: Implicit IE+RadauIIA2 vs Explicit BS32
+    fig, ax = plt.subplots(figsize=(10, 4.5))
+    ax.semilogy(oreg_imp[1:, 0], oreg_imp[1:, 1], "-", color="#1f77b4", linewidth=1.4,
+                label="Implicit Euler + Radau IIA (2-stage, L-stable)")
+    ax.semilogy(oreg_exp[1:, 0], oreg_exp[1:, 1], "-", color="#d62728", alpha=0.75, linewidth=1.0,
+                label="Explicit Bogacki-Shampine 3(2)")
+    ax.set_xlabel("Time $t$")
+    ax.set_ylabel("Step size $\\tau(t)$ (log scale)")
+    ax.set_title("Stiff Oregonator: Step Size $\\tau(t)$ Controlled by Accuracy vs. Stability")
+    ax.grid(True, which="both", alpha=0.35)
+    ax.legend(fontsize=9.5)
+    fig.tight_layout()
+    fig.savefig(os.path.join(out_dir, "oregonator_timestep.png"), dpi=160)
+    plt.close(fig)
+
     print("Saved adaptive plots to", out_dir)
 
 
