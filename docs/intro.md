@@ -101,7 +101,7 @@ $$
 
 Second-order implicit trapezoidal method ($\mathcal{O}(\tau^2)$). Averages the slopes at $t_n$ and $t_{n+1}$ and solves for $y_{n+1}$ with `NewtonSolver`. It is A-stable and preserves the mechanical energy of the undamped linear spring used in the demo.
 
-### Run the spring comparison
+## Exercise 17.2.2 — Run the spring comparison
 
 The `test_ode` demo compares time-stepping methods on a weight attached
 to a spring. The weight starts at position 1 with zero velocity. The
@@ -131,7 +131,9 @@ of runs.
 
 **Position over time.** Both panels simulate the same length of time.
 The 400-step run uses smaller steps than the 100-step run, and the
-curves follow the dashed exact solution more closely.
+curves follow the dashed exact solution more closely. At $T=4\pi$ with
+100 steps, the final-state error is about $1.19$ for Explicit Euler and
+$0.0331$ for Improved Euler.
 
 ![Spring position over time with 100 and 400 steps](pictures/comparison_time_evolution.png)
 
@@ -143,14 +145,16 @@ keeps the curve on the circle for this spring.
 ![Spring phase plots for different methods and step sizes](pictures/comparison_phase_portraits.png)
 
 **Energy and final error.** The left panel shows whether each method
-preserves the spring’s energy over a long run. The right panel shows
+preserves the spring’s energy over 20 cycles ($T=40\pi$). The right panel shows
 how the final-state error decreases as the step size gets smaller.
 Keeping the correct energy still leaves room for error in where the
 spring is along its cycle at the final time.
 
 ![Mechanical energy over time and final error versus step size](pictures/comparison_energy_and_error.png)
 
-### Exercise 17.4.1 — Convergence over one spring period
+## Exercise 17.4.1 — Spring convergence and circuit stability
+
+### Convergence over one spring period
 
 With $m=k=1$ and initial state $(1,0)$, the exact solution is
 $y(t)=(\cos t,-\sin t)$. At $T=2\pi$ the spring returns to its starting
@@ -190,7 +194,7 @@ cmake --build build --target ode_tests
 ctest --test-dir build --output-on-failure
 ```
 
-### Exercise 17.4.1 — RC circuit and stiffness
+### RC circuit and stiffness
 
 For a series resistor and capacitor, Kirchhoff’s voltage law gives
 $U_0=RI+U_C$. Substituting $I=C\,dU_C/dt$ and $U_0(t)=\cos(100\pi t)$
@@ -232,13 +236,15 @@ cmake --build build --target demo_rc
 ./build/demo_rc > build/rc_trajectories.csv
 ```
 
-## Automatic differentiation
+## Exercise 18.5 — AutoDiff and Legendre polynomials
+
+### Automatic differentiation
 
 `AutoDiff`, defined in `src/autodiff.hpp`, stores a value and its derivatives with respect to the inputs. `AutoDiff<2>` tracks two inputs. Use `Variable<0>` for the first input and `Variable<1>` for the second.
 
 The class supports `+`, `-`, `*`, and `/` between `AutoDiff` values, along with `sin`, `cos`, `exp`, and `log`. Use `.value()` to read the result and `.deriv()[i]` to read its derivative with respect to input `i`.
 
-### Run the AutoDiff demo
+#### Run the AutoDiff demo
 
 With CMake already configured in `build/`, run these commands from the project root:
 
@@ -263,7 +269,7 @@ quotient = Value: 0.5, Deriv: [0.5, -0.25]
 
 The derivative entries are with respect to `x` and `y`, in that order.
 
-## Legendre polynomials
+### Legendre polynomials
 
 `LegendrePolynomials`, defined in `src/legendre.hpp`, evaluates the polynomials from degree zero through a chosen degree at a point `x`.
 
@@ -277,7 +283,7 @@ $$
 
 The `demo_legendre` program evaluates degrees 0 through 5 at 201 equally spaced points from −1 to 1. It uses `AutoDiff` to calculate their first derivatives.
 
-### Run the demo and plot the results
+#### Run the demo and plot the results
 
 With CMake already configured in `build/` and NumPy and Matplotlib installed, run these commands from the project root:
 
@@ -291,7 +297,7 @@ Each row in `build/legendre.txt` contains `x`, the six polynomial values, and th
 
 ![Legendre polynomial values and first derivatives for degrees 0 through 5](pictures/legendre.png)
 
-## Nonlinear pendulum
+## Exercise 18.6 — Nonlinear pendulum
 
 The `demo_pendulum` program tracks the angle $\alpha$ and angular
 velocity $\omega$. Their rates of change are:
@@ -328,7 +334,7 @@ both end close to the starting energy in this run. The Crank–Nicolson
 run also writes the time, angle, and angular velocity to
 `build/output_pendulum_cn.txt`.
 
-## Runge–Kutta methods
+## Exercise 19.5 — Runge–Kutta methods
 
 ### Comparison on the mass–spring system
 
@@ -420,7 +426,11 @@ and refines $\xi_j$ by Newton's method, evaluating $P_s(\xi)$ and $P_s'(\xi)$
 simultaneously with `LegendrePolynomials` (`src/legendre.hpp`) and
 `AutoDiff<1>` (`src/autodiff.hpp`). Mapping to $[0,1]$ via
 $c_{s-1-j} = \frac{1+\xi_j}{2}$ and $w_{s-1-j} = \frac{1}{(1-\xi_j^2)[P_s'(\xi_j)]^2}$
-yields the nodes and weights in ascending order:
+yields the nodes and weights in ascending order.
+
+The table compares `GaussLegendreAD` with `GaussLegendre` in a sample run.
+The differences are below $4 \times 10^{-15}$ in this run. Their exact
+values can vary slightly with floating-point rounding.
 
 | Stages $s$ | Max. absolute error in nodes $c$ | Max. absolute error in weights $w$ |
 |---:|---:|---:|
@@ -441,7 +451,8 @@ ExplicitRungeKutta(std::shared_ptr<NonlinearFunction> rhs,
                    const Matrix<>& a, const Vector<>& b, const Vector<>& c);
 ```
 
-with `ImplicitRungeKutta` so the two steppers are directly interchangeable.
+with `ImplicitRungeKutta`. Both steppers take the same kinds of arguments,
+but `ExplicitRungeKutta` requires an explicit tableau.
 Because $a_{jl} = 0$ for $l \ge j$, the stage slopes
 $k^j = f\bigl(y_n + \tau \sum_{l < j} a_{jl} k^l\bigr)$ are evaluated
 sequentially without a Newton solve.
@@ -458,7 +469,7 @@ orders:
 
 
 
-## Adaptive step-size control
+## Exercise 20.6 — Adaptive step-size control
 
 ### Adaptive solver and embedded time-steppers
 
