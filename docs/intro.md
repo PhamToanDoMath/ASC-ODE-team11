@@ -265,3 +265,89 @@ orders:
 |---|---:|---|---:|---:|---:|---:|
 | Explicit midpoint ($RK_2$) | 2 | 64 → 128 | 1.0095e-02 | 2.5233e-03 | 2.00 | 2 |
 | Classical $RK_4$ | 4 | 64 → 128 | 4.8636e-06 | 3.0400e-07 | 4.00 | 4 |
+
+
+
+## Adaptive step-size control
+
+### Adaptive solver and embedded time-steppers
+
+`EmbeddedTimeStepper`, defined in `src/timestepper.hpp`, extends `TimeStepper` with local truncation error estimation via `doStepWithError(tau, y)` and lower-order degree `order()`. By default it measures the Euclidean error $\|y - \hat{y}\|_2$ between a higher-order update $y$ (order $p+1$, used to advance the state) and a lower-order companion $\hat{y}$ (order $p$); calling `setScaledError(atol, rtol)` switches to the component-wise scaled root-mean-square (RMS) norm for stiff multi-scale systems:
+
+$$
+e_{\mathrm{scaled}} = \sqrt{\frac{1}{d}\sum_{k=0}^{d-1} \left(\frac{y_k - \hat{y}_k}{\mathrm{atol} + \mathrm{rtol}\,\max(|y_{\mathrm{old},k}|, |y_k|)}\right)^2}.
+$$
+
+`PairedTimeStepper` combines any two `TimeStepper` instances—a lower-order `stepper1` (order $p$) and a higher-order `stepper2`—into an `EmbeddedTimeStepper`. `SolveODE_Adaptive` drives any `EmbeddedTimeStepper` from $t=0$ to $T$ by comparing the local error estimate $e$ against `tol`, accepting the step when $e \le \mathrm{tol}$ and adjusting the step size according to
+
+$$
+\tau_{\mathrm{new}} = \tau \cdot \mathrm{clamp}\!\left(0.9 \left(\frac{\mathrm{tol}}{e}\right)^{1/(p+1)},\; 0.2,\; 5.0\right).
+$$
+
+If an implicit `NewtonSolver` fails to converge (throwing a runtime exception) or produces a non-finite state, `SolveODE_Adaptive` catches the exception, restores $y \leftarrow y_{\mathrm{old}}$, halves the step size ($\tau \leftarrow 0.5\,h$), records a rejected step, and retries automatically. Testing `PairedTimeStepper(ImplicitEuler, CrankNicolson)` on a large-amplitude nonlinear pendulum ($\alpha_0 = 2.8\text{ rad}$, $T = 5$, $\mathrm{tol} = 10^{-4}$) from an intentionally oversized initial step $\tau_0 = 2.5$ triggers initial Newton non-convergence, recovers cleanly after 4 rejected steps, and reaches $y(5) = (0.412392, -6.038299)$ in 1536 accepted steps.
+
+To run all adaptive benchmarks and regenerate the figures below, execute from the project root:
+
+```bash
+cmake --build build --target demo_adaptive
+cd build && ./demo_adaptive
+python3 ../demos/plot_adaptive.py
+```
+
+### Embedded `ExplicitRungeKutta` and Bogacki–Shampine 3(2) verification
+
+`ExplicitRungeKutta` (`src/explicitRK.hpp`) inherits from `EmbeddedTimeStepper` and provides an embedded constructor accepting both propagation weights $b$ (order $p+1$) and error-estimation weights $\hat{b}$ (order $p$). Both updates share the same stage evaluations $k^0, \dots, k^{s-1}$.
+
+We implemented the four-stage Bogacki–Shampine 3(2) pair (`BS32a`, `BS32b`, `BS32bhat`, `BS32c`, `BS32order = 2`) and verified the convergence orders of $b$ and $\hat{b}$ independently with constant time-steps on the unit mass–spring oscillator up to $T = 2\pi$:
+
+| Weight vector | Step counts $N$ | Error at $N=64$ | Error at $N=128$ | Error at $N=4096$ | Observed order | Expected order |
+|---|---|---:|---:|---:|---:|---:|
+| Bogacki–Shampine $b$ | 16 → 4096 | 2.4766e-04 | 3.0964e-05 | 9.4499e-10 | 3.00 | 3 |
+| Bogacki–Shampine $\hat{b}$ | 16 → 4096 | 1.2724e-03 | 3.1609e-04 | 3.0802e-07 | 2.00 | 2 |
+
+### Proportionality of end-time error to `tol`
+
+Integrating the unit mass–spring oscillator to $T = 2\pi$ with `SolveODE_Adaptive` and the embedded Bogacki–Shampine 3(2) stepper across tolerances $\mathrm{tol} \in [10^{-8}, 10^{-2}]$ confirms that the global error at $T$ scales linearly with `tol` (logarithmic slope $1.000$ and constant ratio $\|y(T) - y_{\mathrm{exact}}(T)\|_2 / \mathrm{tol} \approx 9.16$):
+
+| `tol` | End-time error at $T=2\pi$ | `error / tol` | Log-log slope | Accepted steps | Rejected steps |
+|---:|---:|---:|---:|---:|---:|
+| 1.00e-02 | 6.8575e-02 | 6.86 | — | 10 | 0 |
+| 1.00e-03 | 8.4777e-03 | 8.48 | 0.908 | 20 | 1 |
+| 1.00e-04 | 8.9337e-04 | 8.93 | 0.977 | 42 | 1 |
+| 1.00e-05 | 9.1134e-05 | 9.11 | 0.991 | 90 | 2 |
+| 1.00e-06 | 9.1493e-06 | 9.15 | 0.998 | 193 | 2 |
+| 1.00e-07 | 9.1536e-07 | 9.15 | 1.000 | 414 | 3 |
+| 1.00e-08 | 9.1558e-08 | 9.16 | 1.000 | 892 | 3 |
+
+![End-time error versus tolerance for adaptive Bogacki-Shampine 3(2)](pictures/adaptive_tol_scaling.png)
+
+### Arenstorf orbit ($1\text{ km}$ accuracy) vs. constant-step $RK_4$
+
+We integrated the restricted three-body Arenstorf orbit ($\mu = 0.012277471$, period $T = 17.0652166$, initial state $x(0) = (0.994, 0)$, $x'(0) = (0, -2.0015851063790825)$, where 1 length unit corresponds to the Earth–Moon distance of $384\,000\text{ km}$) to achieve a terminal position accuracy better than $1\text{ km}$:
+
+| Method | Step setting | Accepted steps | Rejected steps | Position error at $T$ (km) |
+|---|---|---:|---:|---:|
+| Adaptive Bogacki–Shampine 3(2) | $\mathrm{tol} = 2.5\times 10^{-8}$ | 4,063 | 1 | 0.8671 |
+| Classical $RK_4$ (constant step, equal budget) | $N = 4,063$ ($\tau = 4.200\times 10^{-3}$) | 4,063 | 0 | 362,316.46 |
+| Classical $RK_4$ (constant step, $\le 1\text{ km}$) | $N = 107,815$ ($\tau = 1.583\times 10^{-4}$) | 107,815 | 0 | 0.9999 |
+
+Adaptive step-size control varies $\tau(t)$ across nearly three orders of magnitude—shrinking to $\tau_{\min} = 2.251\times 10^{-5}$ during high-acceleration lunar close approaches and expanding to $\tau_{\max} = 1.017\times 10^{-2}$ along the smooth outer loops. With the same 4,063-step budget, constant-step $RK_4$ completely misses the initial lunar swing-by and diverges; achieving $\le 1\text{ km}$ accuracy with constant-step $RK_4$ requires **107,815 steps** (**26.5× more steps** than adaptive Bogacki–Shampine).
+
+![Arenstorf orbit trajectory comparing adaptive Bogacki-Shampine 3(2) and constant-step RK4](pictures/arenstorf_orbit.png)
+
+![Adaptive step size tau(t) over time along the Arenstorf orbit](pictures/arenstorf_timestep.png)
+
+### Stiff Oregonator equations on $[0, 300]$
+
+Finally, we solved the five-species stiff Oregonator model of the Belousov–Zhabotinsky reaction ($k_1 = 1.34$, $k_2 = 1.6\times 10^9$, $k_3 = 8\times 10^3$, $k_4 = 4\times 10^7$, $k_5 = 1$, initial concentrations $c(0) = (0.05, 10^{-4}, 10^{-10}, 0.1, 10^{-4})$) over $t \in [0, 300]$ using the scaled RMS error norm ($\mathrm{atol} = 10^{-12}$, $\mathrm{rtol} = 10^{-6}$, $\mathrm{tol} = 1.0$), comparing the explicit Bogacki–Shampine 3(2) pair against an implicit L-stable `PairedTimeStepper` combining `ImplicitEuler` and two-stage Radau IIA:
+
+| Embedded pair | Accepted steps | Rejected steps | Step-size range $[\tau_{\min}, \tau_{\max}]$ | Runtime (s) |
+|---|---:|---:|---|---:|
+| Implicit Euler + 2-stage Radau IIA | 63,460 | 0 | $[1.000\times 10^{-6},\; 3.002\times 10^{-2}]$ | 5.2 |
+| Explicit Bogacki–Shampine 3(2) | 12,640,441 | 251 | $[1.000\times 10^{-6},\; 4.631\times 10^{-2}]$ | 37.7 |
+
+Both solvers produce indistinguishable chemical concentration profiles across twelve orders of magnitude, capturing all periodic relaxation spikes. However, explicit Bogacki–Shampine requires **12,640,441 accepted steps**—**199.2× more steps** than the implicit pair (63,460 steps)—because on the slow relaxation plateaus the fast reaction rates ($k_2 = 1.6\times 10^9$, $k_4 = 4\times 10^7$) induce severe stiffness, forcing the explicit controller to keep $\tau(t)$ pinned near its linear stability limit ($\sim 10^{-5}$ to $10^{-3}$) whereas the L-stable implicit pair enlarges $\tau(t)$ up to $3\times 10^{-2}$ and only refines during genuine chemical transitions.
+
+![Oregonator chemical concentrations in logarithmic scale over [0, 300]](pictures/oregonator_concentrations.png)
+
+![Adaptive step-size comparison on the stiff Oregonator system](pictures/oregonator_timestep.png)

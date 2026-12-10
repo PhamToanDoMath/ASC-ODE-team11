@@ -94,7 +94,7 @@ namespace ASC_ode {
       m_yold = y;
       computeStages(tau, y);
 
-      m_ylow = y
+      m_ylow = y;
       for (int j = 0; j < m_stages; ++j)
       {
         if (m_b(j) != 0.0)
@@ -103,7 +103,7 @@ namespace ASC_ode {
           m_ylow += (tau * m_bhat(j)) * m_k.range(j * m_n, (j + 1) * m_n);
       }
 
-      return computeErrorNorm(m_yold, y, m_ylow);;
+      return computeErrorNorm(m_yold, y, m_ylow);
     }
 
     int order() const override

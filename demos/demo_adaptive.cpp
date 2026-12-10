@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <fstream>
 #include <iomanip>
@@ -353,7 +354,7 @@ void solveArenstorfOrbit()
 
   // --- Adaptive Bogacki-Shampine 3(2) ---
   ExplicitRungeKutta bs32(rhs, BS32a, BS32b, BS32bhat, BS32c, BS32order);
-  const double tol = 5e-8; // achieves < 1 km accuracy at t = T
+  const double tol = 2.5e-8; // achieves < 1 km accuracy at t = T
   Vector<> y_adapt = { x1_0, x2_0, v1_0, v2_0 };
 
   std::ofstream out_adapt("output_arenstorf_adaptive.txt");
