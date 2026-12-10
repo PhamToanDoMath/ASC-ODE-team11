@@ -6,6 +6,8 @@ The equation is defined by the right hand side function.
 ASC-ODE provides various time-steppers which may be used for odes with right hand sides
 given by a function object.
 
+The project includes Euler, Crank–Nicolson, and Runge–Kutta methods, tools for automatic differentiation and Legendre polynomials, and a solver that adjusts its step size automatically. The demo programs compare methods on a spring, plot polynomials and their derivatives, and simulate pendulums, a satellite orbit, a chemical reaction, and mechanical systems with connected masses and distance constraints.
+
 A small demo for solving a mass-spring model as first order ODE
 $$
 \begin{aligned}
@@ -37,25 +39,31 @@ The result of this simulation in phase space is shown here:
 
 ![Mass-Spring Phase Space](pictures/massspring_phase.png)
 
-
-
+The dashed circle shows the exact motion. The blue Explicit Euler curve
+spirals outward, so the simulated swings get larger over time.
 
 ## Installation
 
-install XXX-odesolver via git-clone:
+To get a fresh copy of the project, run:
 
-    git clone https://github.com/my-github-clone/my-ode-solver.git
+```bash
+git clone --recurse-submodules https://github.com/PhamToanDoMath/ASC-ODE-team11.git
+cd ASC-ODE-team11
+```
 
+The build requires CMake 3.20 or newer, a C++20 compiler, and Python 3
+with development headers. From the project root on macOS or Linux,
+set up the Python environment and configure CMake:
 
-To configure and build some tests do
+```bash
+python3 -m venv build/.venv
+source build/.venv/bin/activate
+python -m pip install pybind11 numpy matplotlib
+cmake -S . -B build -DPython_EXECUTABLE="$VIRTUAL_ENV/bin/python"
+```
 
-    cd my-ode-solver
-    git submodule update --init
-    mkdir build
-    cd build
-    cmake ..
-    make
-    
+If you open a new terminal later, run `source build/.venv/bin/activate`
+from the project root before running the plotting scripts.
 
 ## Available time-stepping methods
 
@@ -83,7 +91,7 @@ $$
 y_{n+1} - y_n - \tau f(y_{n+1}) = 0
 $$
 
-First-order implicit (Backward Euler) method ($\mathcal{O}(\tau)$). Solves the implicit residual equation at every step using `NewtonSolver`. Unconditionally A-stable (and L-stable), making it robust for stiff ODEs, though it introduces numerical damping on oscillatory systems.
+First-order implicit (Backward Euler) method ($\mathcal{O}(\tau)$). Solves the implicit residual equation at every step using `NewtonSolver`. It is A-stable and L-stable, making it robust for stiff ODEs, though it introduces numerical damping on oscillatory systems.
 
 ### Crank-Nicolson (`CrankNicolson`)
 
@@ -91,7 +99,56 @@ $$
 y_{n+1} - y_n - \frac{\tau}{2}\bigl(f(y_n) + f(y_{n+1})\bigr) = 0
 $$
 
-Second-order implicit trapezoidal method ($\mathcal{O}(\tau^2)$). Averages the slopes at $t_n$ and $t_{n+1}$ and solves for $y_{n+1}$ with `NewtonSolver`. Combines second-order accuracy with unconditional A-stability and exact mechanical energy conservation on linear conservative oscillators.
+Second-order implicit trapezoidal method ($\mathcal{O}(\tau^2)$). Averages the slopes at $t_n$ and $t_{n+1}$ and solves for $y_{n+1}$ with `NewtonSolver`. It is A-stable and preserves the mechanical energy of the undamped linear spring used in the demo.
+
+### Run the spring comparison
+
+The `test_ode` demo compares time-stepping methods on a weight attached
+to a spring. The weight starts at position 1 with zero velocity. The
+demo prints the error at the end of each run and compares the final
+energy with the starting energy.
+
+With CMake configured and the Python environment active, run these
+commands from the project root:
+
+```bash
+cmake --build build --target test_ode
+cd build
+./test_ode --compare
+python3 ../demos/compare_methods.py
+```
+
+The `--compare` option saves the simulation data in `build/`. The
+plotting script reads those files and writes the figures below to
+`docs/pictures/`.
+
+To try a different step size, find `configs` in `main()` in
+`demos/test_ode.cpp`. Add `200` to the `step_counts` list for the `4pi`
+case, then rebuild and rerun `test_ode`. The new run ends at the same
+time as the 100-step run but uses steps half as long. Its results
+appear in the terminal table. The plots below use a fixed selection
+of runs.
+
+**Position over time.** Both panels simulate the same length of time.
+The 400-step run uses smaller steps than the 100-step run, and the
+curves follow the dashed exact solution more closely.
+
+![Spring position over time with 100 and 400 steps](pictures/comparison_time_evolution.png)
+
+**Velocity versus position.** The exact motion follows a circle.
+Explicit Euler spirals outward as the simulated swings grow, while
+Implicit Euler spirals inward as the swings shrink. Crank–Nicolson
+keeps the curve on the circle for this spring.
+
+![Spring phase plots for different methods and step sizes](pictures/comparison_phase_portraits.png)
+
+**Energy and final error.** The left panel shows whether each method
+preserves the spring’s energy over a long run. The right panel shows
+how the final-state error decreases as the step size gets smaller.
+Keeping the correct energy still leaves room for error in where the
+spring is along its cycle at the final time.
+
+![Mechanical energy over time and final error versus step size](pictures/comparison_energy_and_error.png)
 
 ## Automatic differentiation
 
