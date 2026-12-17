@@ -552,3 +552,67 @@ Both solvers produce indistinguishable chemical concentration profiles across tw
 ![Oregonator chemical concentrations in logarithmic scale over [0, 300]](pictures/oregonator_concentrations.png)
 
 ![Adaptive step-size comparison on the stiff Oregonator system](pictures/oregonator_timestep.png)
+
+## Exercise 21.8 — Mechanical systems
+
+```bash
+cmake --build build --target test_mass_spring mass_spring demo_mechsystem
+cd mechsystem && python3 test_mass_spring.py && python3 test_constraints.py
+cd ../build && ./mechsystem/demo_mechsystem
+python3 ../mechsystem/plot_mechsystem.py
+```
+
+### 21.8.1 Mass–spring systems, distance constraints, and exact derivatives
+
+**Exact vs. numerical Jacobian (`MSS_Function::evaluateDeriv`):**
+
+| Dimension | System | Max. $\lvert\mathbf{J}_{\text{exact}} - \mathbf{J}_{\text{num}}\rvert$ |
+|---|---|---:|
+| 2D (`dim = 8`) | 1 fix, 3 unequal masses, 2 springs, 2 distance constraints | 1.966e-08 |
+| 3D (`dim = 11`) | 1 fix, 3 unequal masses, 2 springs, 2 distance constraints | 5.195e-08 |
+
+**Simulated structures (`SolveODE_Alpha`, $\rho^\infty = 0.8$):**
+
+| Structure | Parameters | Key result |
+|---|---|---|
+| 5-mass chain | $k = 100\text{ N/m}$, $T = 6\text{ s}$, $1200$ steps | $E \in [-0.0679, 0.0002]\text{ J}$ ($E_{\text{end}} = -0.0343\text{ J}$) |
+| Truss crane | $7$ masses, $14$ bars ($k = 5000\text{ N/m}$), $T = 4\text{ s}$, $800$ steps | Tip $y \in [-0.66823, 0.00531]\text{ m}$ |
+| Constrained double pendulum | $2$ distance constraints ($L = 1\text{ m}$), $T = 10\text{ s}$, $2000$ steps | $\max \lvert c(x)\rvert = 1.064 \times 10^{-11}$, $E \in [-0.0807, 0.0001]\text{ J}$ |
+| 3D spinning top ($\omega_0 = 30\text{ rad/s}$) | $3$ masses, $6$ constraints, $\theta_0 = 20^\circ$, $T = 6\text{ s}$, $3000$ steps | $z_{\text{cm}} \in [0.7956, 0.9397]\text{ m}$, $\max \lvert\Delta L_z\rvert = 3.798 \times 10^{-2}$ ($L_{z,0} = 21.1431$), $\max \lvert c(x)\rvert = 2.032 \times 10^{-14}$ |
+| 3D top ($\omega_0 = 0$) | Same geometry, no initial spin | Tips over: $z_{\text{cm,min}} = -1.0000\text{ m}$, $\max \lvert c(x)\rvert = 2.596 \times 10^{-13}$ |
+
+![Mechanical structures: 5-mass chain, cantilevered crane, constrained double pendulum, and 3D spinning top](pictures/mech_structures.png)
+
+### 21.8.2 Energy conservation, Störmer–Verlet stability, and DAE pendulum
+
+**Pendulum energy over 1000 periods ($\alpha_0 = 1.0\text{ rad}$, $T = 2.139138\text{ s}$, $100$ steps/period, $E_0 = 4.509634\text{ J/kg}$):**
+
+| Method | $E_{\text{end}} / E_0$ | Extreme ratio | $\max \lvert E(t) - E_0\rvert / E_0$ |
+|---|---:|---:|---:|
+| Explicit Euler | 448.939838 | $E_{\max}/E_0 = 451.548499$ | — |
+| Implicit Euler | 2.318e-18 | $E_{\min}/E_0 = 4.239 \times 10^{-23}$ | — |
+| Crank–Nicolson | 0.99990014 | — | 1.718e-04 |
+| Störmer–Verlet | 0.99935712 | — | 1.036e-03 |
+
+![Nonlinear pendulum energy over 1000 periods across four integrators](pictures/mech_pendulum_energy.png)
+
+**Störmer–Verlet stability limit vs. linearized Jacobian eigenvalues ($k = 100\text{ N/m}$, $m = 1\text{ kg}$):**
+
+| $N$ | $\omega_{\max}$ (from $J$) | Closed-form $\omega_{\max}$ | $\tau_{\max}^{\text{theory}} = 2/\omega_{\max}$ (s) | $\tau_{\max}^{\text{emp}}$ (s) | Rel. diff. |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 10.00000 | 10.00000 | 0.20000 | 0.20001 | 2.89e-05 |
+| 2 | 16.18034 | 16.18034 | 0.12361 | 0.12361 | 2.65e-05 |
+| 4 | 18.79385 | 18.79385 | 0.10642 | 0.10642 | 2.42e-05 |
+| 8 | 19.65946 | 19.65946 | 0.10173 | 0.10173 | 2.20e-05 |
+| 16 | 19.90944 | 19.90944 | 0.10045 | 0.10046 | 1.99e-05 |
+
+![Störmer–Verlet maximum stable time step versus mass–spring chain length](pictures/mech_verlet_stability.png)
+
+**Pendulum as DAE ($l = 1\text{ m}$, $m = 1\text{ kg}$, $\Delta t = 0.01\text{ s}$, $t \in [0, 10]\text{ s}$):**
+
+| $\rho^\infty$ | Span reached | $\max \lvert c(x)\rvert$ | $\max \lvert\lambda(t) - \lambda_{\text{exact}}(t)\rvert$ |
+|---:|---|---:|---:|
+| 1.0 | Diverged after $t = 4.46\text{ s}$ | 1.996e-13 | 4.314e+02 |
+| 0.8 | $[0, 10.0]\text{ s}$ | 6.893e-11 | 4.879e-03 |
+
+![DAE pendulum constraint residual and Lagrange multiplier for rho_inf = 1.0 vs 0.8](pictures/mech_dae_pendulum.png)

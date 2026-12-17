@@ -52,13 +52,32 @@ public:
   std::array<Connector,2> connectors;
 };
 
+class DistanceConstraint
+{
+public:
+  double length;
+  std::array<Connector,2> connectors;
+  double lambda = 0.0;
+  double dlambda = 0.0;
+  double ddlambda = 0.0;
+};
+
 template <int D>
 class MassSpringSystem
 {
   std::vector<Fix<D>> m_fixes;
   std::vector<Mass<D>> m_masses;
   std::vector<Spring> m_springs;
+  std::vector<DistanceConstraint> m_constraints;
   Vec<D> m_gravity=0.0;
+
+  Vec<D> connectorPos (const Connector & c) const
+  {
+    if (c.type == Connector::FIX)
+      return m_fixes[c.nr].pos;
+    return m_masses[c.nr].pos;
+  }
+
 public:
   void setGravity (Vec<D> gravity) { m_gravity = gravity; }
   Vec<D> getGravity() const { return m_gravity; }
@@ -81,15 +100,29 @@ public:
     return m_springs.size()-1;
   }
 
+  size_t addConstraint (DistanceConstraint c)
+  {
+    m_constraints.push_back (c);
+    return m_constraints.size()-1;
+  }
+
   auto & fixes() { return m_fixes; } 
+  const auto & fixes() const { return m_fixes; }
   auto & masses() { return m_masses; } 
+  const auto & masses() const { return m_masses; }
   auto & springs() { return m_springs; }
+  const auto & springs() const { return m_springs; }
+  auto & constraints() { return m_constraints; }
+  const auto & constraints() const { return m_constraints; }
+
+  size_t stateDim() const { return D*m_masses.size() + m_constraints.size(); }
 
   void getState (VectorView<> values, VectorView<> dvalues, VectorView<> ddvalues)
   {
-    auto valmat = values.asMatrix(m_masses.size(), D);
-    auto dvalmat = dvalues.asMatrix(m_masses.size(), D);
-    auto ddvalmat = ddvalues.asMatrix(m_masses.size(), D);
+    size_t n_pos = D * m_masses.size();
+    auto valmat = values.range(0, n_pos).asMatrix(m_masses.size(), D);
+    auto dvalmat = dvalues.range(0, n_pos).asMatrix(m_masses.size(), D);
+    auto ddvalmat = ddvalues.range(0, n_pos).asMatrix(m_masses.size(), D);
 
     for (size_t i = 0; i < m_masses.size(); i++)
       {
@@ -97,13 +130,24 @@ public:
         dvalmat.row(i) = m_masses[i].vel;
         ddvalmat.row(i) = m_masses[i].acc;
       }
+
+    if (m_constraints.size() > 0 && values.size() >= stateDim())
+      {
+        for (size_t k = 0; k < m_constraints.size(); k++)
+          {
+            values(n_pos + k) = m_constraints[k].lambda;
+            dvalues(n_pos + k) = m_constraints[k].dlambda;
+            ddvalues(n_pos + k) = m_constraints[k].ddlambda;
+          }
+      }
   }
 
   void setState (VectorView<> values, VectorView<> dvalues, VectorView<> ddvalues)
   {
-    auto valmat = values.asMatrix(m_masses.size(), D);
-    auto dvalmat = dvalues.asMatrix(m_masses.size(), D);
-    auto ddvalmat = ddvalues.asMatrix(m_masses.size(), D);
+    size_t n_pos = D * m_masses.size();
+    auto valmat = values.range(0, n_pos).asMatrix(m_masses.size(), D);
+    auto dvalmat = dvalues.range(0, n_pos).asMatrix(m_masses.size(), D);
+    auto ddvalmat = ddvalues.range(0, n_pos).asMatrix(m_masses.size(), D);
 
     for (size_t i = 0; i < m_masses.size(); i++)
       {
@@ -111,11 +155,60 @@ public:
         m_masses[i].vel = dvalmat.row(i);
         m_masses[i].acc = ddvalmat.row(i);
       }
+
+    if (m_constraints.size() > 0 && values.size() >= stateDim())
+      {
+        for (size_t k = 0; k < m_constraints.size(); k++)
+          {
+            m_constraints[k].lambda = values(n_pos + k);
+            m_constraints[k].dlambda = dvalues(n_pos + k);
+            m_constraints[k].ddlambda = ddvalues(n_pos + k);
+          }
+      }
+  }
+
+  double kineticEnergy() const
+  {
+    double ekin = 0.0;
+    for (const auto & m : m_masses)
+      ekin += 0.5 * m.mass * dot(m.vel, m.vel);
+    return ekin;
+  }
+
+  double potentialEnergy() const
+  {
+    double epot = 0.0;
+    for (const auto & m : m_masses)
+      epot -= m.mass * dot(m_gravity, m.pos);
+    for (const auto & sp : m_springs)
+      {
+        Vec<D> p1 = connectorPos(sp.connectors[0]);
+        Vec<D> p2 = connectorPos(sp.connectors[1]);
+        double ext = norm(p1 - p2) - sp.length;
+        epot += 0.5 * sp.stiffness * ext * ext;
+      }
+    return epot;
+  }
+
+  double energy() const { return kineticEnergy() + potentialEnergy(); }
+
+  double maxConstraintViolation() const
+  {
+    double max_viol = 0.0;
+    for (const auto & con : m_constraints)
+      {
+        Vec<D> p1 = connectorPos(con.connectors[0]);
+        Vec<D> p2 = connectorPos(con.connectors[1]);
+        Vec<D> diff = p1 - p2;
+        double viol = std::abs(dot(diff, diff) - con.length * con.length);
+        if (viol > max_viol) max_viol = viol;
+      }
+    return max_viol;
   }
 };
 
 template <int D>
-std::ostream & operator<< (std::ostream & ost, MassSpringSystem<D> & mss)
+std::ostream & operator<< (std::ostream & ost, const MassSpringSystem<D> & mss)
 {
   ost << "fixes:" << std::endl;
   for (auto f : mss.fixes())
@@ -129,11 +222,20 @@ std::ostream & operator<< (std::ostream & ost, MassSpringSystem<D> & mss)
   for (auto sp : mss.springs())
     ost << "length = " << sp.length << ", stiffness = " << sp.stiffness
         << ", C1 = " << sp.connectors[0] << ", C2 = " << sp.connectors[1] << std::endl;
+
+  if (!mss.constraints().empty())
+    {
+      ost << "constraints: " << std::endl;
+      for (auto con : mss.constraints())
+        ost << "length = " << con.length
+            << ", C1 = " << con.connectors[0] << ", C2 = " << con.connectors[1]
+            << ", lambda = " << con.lambda << std::endl;
+    }
   return ost;
 }
 
 
-// right-hand side for the Newmark solvers: the accelerations M^{-1} F(x) of all masses
+// right-hand side for the Newmark/alpha solvers: accelerations M^{-1} F(x, lambda) and constraints c(x)
 template <int D>
 class MSS_Function : public NonlinearFunction
 {
@@ -142,20 +244,24 @@ public:
   MSS_Function (MassSpringSystem<D> & _mss)
     : mss(_mss) { }
 
-  virtual size_t dimX() const override { return D*mss.masses().size(); }
-  virtual size_t dimF() const override{ return D*mss.masses().size(); }
+  virtual size_t dimX() const override { return D*mss.masses().size() + mss.constraints().size(); }
+  virtual size_t dimF() const override { return D*mss.masses().size() + mss.constraints().size(); }
 
   virtual void evaluate (VectorView<double> x, VectorView<double> f) const override
   {
     f = 0.0;
 
-    auto xmat = x.asMatrix(mss.masses().size(), D);
-    auto fmat = f.asMatrix(mss.masses().size(), D);
+    size_t nm = mss.masses().size();
+    size_t nc = mss.constraints().size();
+    size_t n_pos = D * nm;
 
-    for (size_t i = 0; i < mss.masses().size(); i++)
+    auto xmat = x.range(0, n_pos).asMatrix(nm, D);
+    auto fmat = f.range(0, n_pos).asMatrix(nm, D);
+
+    for (size_t i = 0; i < nm; i++)
       fmat.row(i) = mss.masses()[i].mass*mss.getGravity();
 
-    for (auto spring : mss.springs())
+    for (Spring spring : mss.springs())
       {
         auto [c1,c2] = spring.connectors;
         Vec<D> p1, p2;
@@ -168,22 +274,142 @@ public:
         else
           p2 = xmat.row(c2.nr);
 
-        double force = spring.stiffness * (norm(p1-p2)-spring.length);
-        Vec<D> dir12 = 1.0/norm(p1-p2) * (p2-p1);
+        double r = norm(p1-p2);
+        double force = spring.stiffness * (r-spring.length);
+        Vec<D> dir12 = (1.0/r) * (p2-p1);
         if (c1.type == Connector::MASS)
           fmat.row(c1.nr) += force*dir12;
         if (c2.type == Connector::MASS)
           fmat.row(c2.nr) -= force*dir12;
       }
 
-    for (size_t i = 0; i < mss.masses().size(); i++)
+    for (size_t k = 0; k < nc; k++)
+      {
+        const auto & con = mss.constraints()[k];
+        auto [c1,c2] = con.connectors;
+        Vec<D> p1, p2;
+        if (c1.type == Connector::FIX)
+          p1 = mss.fixes()[c1.nr].pos;
+        else
+          p1 = xmat.row(c1.nr);
+        if (c2.type == Connector::FIX)
+          p2 = mss.fixes()[c2.nr].pos;
+        else
+          p2 = xmat.row(c2.nr);
+
+        Vec<D> diff = p1 - p2;
+        double lam = x(n_pos + k);
+        if (c1.type == Connector::MASS)
+          fmat.row(c1.nr) += (2.0 * lam) * diff;
+        if (c2.type == Connector::MASS)
+          fmat.row(c2.nr) -= (2.0 * lam) * diff;
+        f(n_pos + k) = dot(diff, diff) - con.length * con.length;
+      }
+
+    for (size_t i = 0; i < nm; i++)
       fmat.row(i) *= 1.0/mss.masses()[i].mass;
   }
   
   virtual void evaluateDeriv (VectorView<double> x, MatrixView<double> df) const override
   {
-    // numerical differentiation, the exact derivative is an exercise
-    double eps = 1e-8;
+    df = 0.0;
+
+    size_t nm = mss.masses().size();
+    size_t nc = mss.constraints().size();
+    size_t n_pos = D * nm;
+    size_t dim = n_pos + nc;
+
+    auto xmat = x.range(0, n_pos).asMatrix(nm, D);
+
+    for (const Spring & spring : mss.springs())
+      {
+        auto [c1, c2] = spring.connectors;
+        Vec<D> p1, p2;
+        if (c1.type == Connector::FIX)
+          p1 = mss.fixes()[c1.nr].pos;
+        else
+          p1 = xmat.row(c1.nr);
+        if (c2.type == Connector::FIX)
+          p2 = mss.fixes()[c2.nr].pos;
+        else
+          p2 = xmat.row(c2.nr);
+
+        Vec<D> d = p2 - p1;
+        double r = norm(d);
+        Vec<D> u = (1.0 / r) * d;
+        double k = spring.stiffness;
+        double L = spring.length;
+
+        double c_diag = k * (1.0 - L / r);
+        double c_uu   = k * (L / r);
+
+        for (size_t a = 0; a < D; a++)
+          for (size_t b = 0; b < D; b++)
+            {
+              double ks = (a == b ? c_diag : 0.0) + c_uu * u(a) * u(b);
+              if (c1.type == Connector::MASS)
+                df(c1.nr * D + a, c1.nr * D + b) -= ks;
+              if (c2.type == Connector::MASS)
+                df(c2.nr * D + a, c2.nr * D + b) -= ks;
+              if (c1.type == Connector::MASS && c2.type == Connector::MASS)
+                {
+                  df(c1.nr * D + a, c2.nr * D + b) += ks;
+                  df(c2.nr * D + a, c1.nr * D + b) += ks;
+                }
+            }
+      }
+
+    for (size_t k = 0; k < nc; k++)
+      {
+        const auto & con = mss.constraints()[k];
+        auto [c1, c2] = con.connectors;
+        Vec<D> p1, p2;
+        if (c1.type == Connector::FIX)
+          p1 = mss.fixes()[c1.nr].pos;
+        else
+          p1 = xmat.row(c1.nr);
+        if (c2.type == Connector::FIX)
+          p2 = mss.fixes()[c2.nr].pos;
+        else
+          p2 = xmat.row(c2.nr);
+
+        Vec<D> diff = p1 - p2;
+        size_t idx = n_pos + k;
+        double lam = x(idx);
+
+        for (size_t a = 0; a < D; a++)
+          {
+            if (c1.type == Connector::MASS)
+              {
+                df(c1.nr * D + a, c1.nr * D + a) += 2.0 * lam;
+                df(c1.nr * D + a, idx) += 2.0 * diff(a);
+                df(idx, c1.nr * D + a) += 2.0 * diff(a);
+              }
+            if (c2.type == Connector::MASS)
+              {
+                df(c2.nr * D + a, c2.nr * D + a) += 2.0 * lam;
+                df(c2.nr * D + a, idx) -= 2.0 * diff(a);
+                df(idx, c2.nr * D + a) -= 2.0 * diff(a);
+              }
+            if (c1.type == Connector::MASS && c2.type == Connector::MASS)
+              {
+                df(c1.nr * D + a, c2.nr * D + a) -= 2.0 * lam;
+                df(c2.nr * D + a, c1.nr * D + a) -= 2.0 * lam;
+              }
+          }
+      }
+
+    for (size_t i = 0; i < nm; i++)
+      {
+        double inv_m = 1.0 / mss.masses()[i].mass;
+        for (size_t a = 0; a < D; a++)
+          for (size_t col = 0; col < dim; col++)
+            df(i * D + a, col) *= inv_m;
+      }
+  }
+
+  void evaluateDerivNum (VectorView<double> x, MatrixView<double> df, double eps = 1e-8) const
+  {
     Vector<> xl(dimX()), xr(dimX()), fl(dimF()), fr(dimF());
     for (size_t i = 0; i < dimX(); i++)
       {

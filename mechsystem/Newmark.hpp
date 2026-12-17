@@ -49,10 +49,10 @@ namespace ASC_ode
         xold->set(x);
         vold->set(v);
         aold->set(a);
+        dx = v;
         t += dt;
         if (callback) callback(t, x);
       }
-    dx = v;
   }
 
 
@@ -95,12 +95,74 @@ namespace ASC_ode
         xold->set(x);
         vold->set(v);
         aold->set(a);
+        dx = v;
+        ddx = a;
         t += dt;
         if (callback) callback(t, x);
       }
-    dx = v;
-    ddx = a;
   }
+
+
+  // Störmer-Verlet method for x'' = rhs(x), where rhs returns M^{-1} F(x).
+  // Reuses a(x_{n+1}) for the next step (1 RHS evaluation per step after initialization).
+  inline void SolveODE_Verlet(double tend, int steps,
+                              VectorView<double> x, VectorView<double> dx,
+                              std::shared_ptr<NonlinearFunction> rhs,
+                              std::function<void(double, VectorView<double>)> callback = nullptr)
+  {
+    double dt = tend / steps;
+    Vector<> a(x.size());
+    rhs->evaluate(x, a);
+
+    double t = 0.0;
+    for (int i = 0; i < steps; i++)
+      {
+        dx += (0.5 * dt) * a;
+        x += dt * dx;
+        rhs->evaluate(x, a);
+        dx += (0.5 * dt) * a;
+        t += dt;
+        if (callback) callback(t, x);
+      }
+  }
+
+
+  // Base class for second-order time-steppers: x'' = rhs(x).
+  class SecondOrderTimeStepper
+  {
+  protected:
+    std::shared_ptr<NonlinearFunction> m_rhs;
+  public:
+    SecondOrderTimeStepper(std::shared_ptr<NonlinearFunction> rhs) : m_rhs(rhs) {}
+    virtual ~SecondOrderTimeStepper() = default;
+    virtual void doStep(double tau, VectorView<double> x, VectorView<double> v) = 0;
+  };
+
+
+  // Störmer-Verlet stepper caching a(x_{n+1}) between consecutive doStep calls.
+  class StormerVerlet : public SecondOrderTimeStepper
+  {
+    Vector<> m_a;
+    bool m_has_acc = false;
+  public:
+    StormerVerlet(std::shared_ptr<NonlinearFunction> rhs)
+      : SecondOrderTimeStepper(rhs), m_a(rhs->dimF()) {}
+
+    void reset() { m_has_acc = false; }
+
+    void doStep(double tau, VectorView<double> x, VectorView<double> v) override
+    {
+      if (!m_has_acc)
+        {
+          m_rhs->evaluate(x, m_a);
+          m_has_acc = true;
+        }
+      v += (0.5 * tau) * m_a;
+      x += tau * v;
+      m_rhs->evaluate(x, m_a);
+      v += (0.5 * tau) * m_a;
+    }
+  };
 }
 
 #endif // NEWMARK_HPP

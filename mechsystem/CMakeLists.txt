@@ -1,4 +1,5 @@
 add_executable (test_mass_spring mass_spring.cpp)
+add_executable (demo_mechsystem demo_mechsystem.cpp)
 
 
 find_package(Python 3.8 COMPONENTS Interpreter Development REQUIRED)
