@@ -391,8 +391,19 @@ e_N = \|y_N-y(T)\|_2, \qquad
 p_{\mathrm{obs}} = \log_2(e_N/e_{2N}).
 $$
 
+![Final-state error versus step size on logarithmic axes for explicit and implicit Runge–Kutta methods](pictures/comparison_runge_kutta_convergence.png)
+
+The spring comparison commands in Exercise 17.2.2 regenerate this figure.
+It shows the final error against the step size on logarithmic axes. An
+error proportional to $\tau^p$ gives a line of slope $p$, so steeper lines
+show faster error reduction as the step size decreases. Halving $\tau$
+reduces the error by about $4$ for RK2, $16$ for RK4, and $64$ for
+three-stage Gauss–Legendre while the error follows the expected power law.
+
 | Method | Stages | Step counts | Error at N | Error at 2N | Observed order | Expected order |
 |---|---:|---|---:|---:|---:|---:|
+| Explicit midpoint ($RK_2$) | 2 | 64 → 128 | 1.0095e-02 | 2.5233e-03 | 2.00 | 2 |
+| Classical $RK_4$ | 4 | 64 → 128 | 4.8636e-06 | 3.0400e-07 | 4.00 | 4 |
 | Gauss–Legendre | 1 | 64 → 128 | 5.0393e-03 | 1.2612e-03 | 2.00 | 2 |
 | Gauss–Legendre | 2 | 64 → 128 | 8.1021e-07 | 5.0660e-08 | 4.00 | 4 |
 | Gauss–Legendre | 3 | 64 → 128 | 5.5791e-11 | 8.7243e-13 | 6.00 | 6 |
@@ -400,8 +411,9 @@ $$
 | Radau IIA | 2 | 64 → 128 | 8.2511e-05 | 1.0320e-05 | 3.00 | 3 |
 | Radau IIA | 3 | 64 → 128 | 7.9553e-09 | 2.4868e-10 | 5.00 | 5 |
 
-The measured orders agree with $2s$ for Gauss–Legendre and $2s-1$ for
-Radau IIA, where $s$ is the number of stages.
+The measured orders agree with theory. For the implicit methods, the expected
+orders are $2s$ for Gauss–Legendre and $2s-1$ for Radau IIA, where $s$ is the
+number of stages.
 
 For the three-stage methods, the final-state error reached the order of
 $10^{-15}$ on fine grids. For example, refining from 1024 to 2048 steps
@@ -457,35 +469,55 @@ Because $a_{jl} = 0$ for $l \ge j$, the stage slopes
 $k^j = f\bigl(y_n + \tau \sum_{l < j} a_{jl} k^l\bigr)$ are evaluated
 sequentially without a Newton solve.
 
-Testing the classical four-stage $RK_4$ tableau (`RK4a`, `RK4b`, `RK4c`) and
-the two-stage explicit midpoint tableau (`RK2a`, `RK2b`, `RK2c`) on the unit
-mass–spring oscillator up to $T = 2\pi$ confirms their expected convergence
-orders:
-
-| Method | Stages | Step counts | Error at N | Error at 2N | Observed order | Expected order |
-|---|---:|---|---:|---:|---:|---:|
-| Explicit midpoint ($RK_2$) | 2 | 64 → 128 | 1.0095e-02 | 2.5233e-03 | 2.00 | 2 |
-| Classical $RK_4$ | 4 | 64 → 128 | 4.8636e-06 | 3.0400e-07 | 4.00 | 4 |
-
-
+The spring test uses the classical four-stage $RK_4$ tableau (`RK4a`,
+`RK4b`, `RK4c`) and the two-stage explicit midpoint tableau (`RK2a`,
+`RK2b`, `RK2c`). The plot and table in **Convergence under step refinement**
+show measured orders of 4 for classical RK4 and 2 for explicit midpoint.
 
 ## Exercise 20.6 — Adaptive step-size control
 
 ### Adaptive solver and embedded time-steppers
 
-`EmbeddedTimeStepper`, defined in `src/timestepper.hpp`, extends `TimeStepper` with local truncation error estimation via `doStepWithError(tau, y)` and lower-order degree `order()`. By default it measures the Euclidean error $\|y - \hat{y}\|_2$ between a higher-order update $y$ (order $p+1$, used to advance the state) and a lower-order companion $\hat{y}$ (order $p$); calling `setScaledError(atol, rtol)` switches to the component-wise scaled root-mean-square (RMS) norm for stiff multi-scale systems:
+`EmbeddedTimeStepper`, defined in `src/timestepper.hpp`, estimates the local
+error through `doStepWithError(tau, y)`. Its `order()` method returns the
+order $p$ of the lower-order approximation $\hat{y}$. The higher-order
+approximation $y$ is used to advance the state when a step is accepted.
+By default, the error estimate is the Euclidean norm $\|y - \hat{y}\|_2$.
+Calling `setScaledError(atol, rtol)` instead uses a scaled root-mean-square
+(RMS) norm that accounts for the magnitude of each state component.
 
 $$
 e_{\mathrm{scaled}} = \sqrt{\frac{1}{d}\sum_{k=0}^{d-1} \left(\frac{y_k - \hat{y}_k}{\mathrm{atol} + \mathrm{rtol}\,\max(|y_{\mathrm{old},k}|, |y_k|)}\right)^2}.
 $$
 
-`PairedTimeStepper` combines any two `TimeStepper` instances—a lower-order `stepper1` (order $p$) and a higher-order `stepper2`—into an `EmbeddedTimeStepper`. `SolveODE_Adaptive` drives any `EmbeddedTimeStepper` from $t=0$ to $T$ by comparing the local error estimate $e$ against `tol`, accepting the step when $e \le \mathrm{tol}$ and adjusting the step size according to
+`PairedTimeStepper` applies two `TimeStepper` instances to the same starting
+state. The caller supplies the lower-order `stepper1`, its order $p$, and
+the higher-order `stepper2`. `SolveODE_Adaptive` integrates from $t=0$ to
+$T$ using an `EmbeddedTimeStepper`. It tries a step of size
+$h = \min(\tau, T-t)$ and accepts it when the error estimate satisfies
+$e \le \mathrm{tol}$. For a positive, finite estimate, the step-size
+controller proposes
 
 $$
-\tau_{\mathrm{new}} = \tau \cdot \mathrm{clamp}\!\left(0.9 \left(\frac{\mathrm{tol}}{e}\right)^{1/(p+1)},\; 0.2,\; 5.0\right).
+\tau_{\mathrm{new}} = h \cdot \mathrm{clamp}\!\left(0.9 \left(\frac{\mathrm{tol}}{e}\right)^{1/(p+1)},\; 0.2,\; 5.0\right).
 $$
 
-If an implicit `NewtonSolver` fails to converge (throwing a runtime exception) or produces a non-finite state, `SolveODE_Adaptive` catches the exception, restores $y \leftarrow y_{\mathrm{old}}$, halves the step size ($\tau \leftarrow 0.5\,h$), records a rejected step, and retries automatically. Testing `PairedTimeStepper(ImplicitEuler, CrankNicolson)` on a large-amplitude nonlinear pendulum ($\alpha_0 = 2.8\text{ rad}$, $T = 5$, $\mathrm{tol} = 10^{-4}$) from an intentionally oversized initial step $\tau_0 = 2.5$ triggers initial Newton non-convergence, recovers cleanly after 4 rejected steps, and reaches $y(5) = (0.412392, -6.038299)$ in 1536 accepted steps.
+If $e=0$, the controller uses the maximum growth factor of $5$. If a
+finite error exceeds the tolerance, the solver restores the previous
+state and uses the proposed smaller step size to retry.
+
+If a step throws an exception, for example when Newton's method fails to
+converge, or returns a non-finite error estimate, `SolveODE_Adaptive`
+restores the state from before the attempt, records a rejected step,
+and halves the attempted step size. The solver retries unless the new
+step size is below its minimum, in which case it reports an error.
+
+The pendulum demo pairs `ImplicitEuler` with `CrankNicolson` and starts
+at $\alpha_0 = 2.8\text{ rad}$ with an intentionally large initial step
+$\tau_0 = 2.5$. In a sample run with $\mathrm{tol} = 10^{-4}$, the
+solver rejected four attempts because their error estimates exceeded the
+tolerance. It reached $T = 5$ in 1536 accepted steps, with final state
+$y(5) = (0.412392, -6.038299)$.
 
 To run all adaptive benchmarks and regenerate the figures below, execute from the project root:
 
@@ -508,7 +540,11 @@ We implemented the four-stage Bogacki–Shampine 3(2) pair (`BS32a`, `BS32b`, `B
 
 ### Proportionality of end-time error to `tol`
 
-Integrating the unit mass–spring oscillator to $T = 2\pi$ with `SolveODE_Adaptive` and the embedded Bogacki–Shampine 3(2) stepper across tolerances $\mathrm{tol} \in [10^{-8}, 10^{-2}]$ confirms that the global error at $T$ scales linearly with `tol` (logarithmic slope $1.000$ and constant ratio $\|y(T) - y_{\mathrm{exact}}(T)\|_2 / \mathrm{tol} \approx 9.16$):
+We integrated the unit mass–spring oscillator to $T = 2\pi$ using
+`SolveODE_Adaptive` with Bogacki–Shampine 3(2). As `tol` decreases, the
+log–log slope approaches $1$ and the ratio of the final error to `tol`
+approaches $9.16$. For the smaller tolerances tested, reducing `tol` by a
+factor of ten also reduces the final error by about a factor of ten.
 
 | `tol` | End-time error at $T=2\pi$ | `error / tol` | Log-log slope | Accepted steps | Rejected steps |
 |---:|---:|---:|---:|---:|---:|
@@ -524,7 +560,13 @@ Integrating the unit mass–spring oscillator to $T = 2\pi$ with `SolveODE_Adapt
 
 ### Arenstorf orbit ($1\text{ km}$ accuracy) vs. constant-step $RK_4$
 
-We integrated the restricted three-body Arenstorf orbit ($\mu = 0.012277471$, period $T = 17.0652166$, initial state $x(0) = (0.994, 0)$, $x'(0) = (0, -2.0015851063790825)$, where 1 length unit corresponds to the Earth–Moon distance of $384\,000\text{ km}$) to achieve a terminal position accuracy better than $1\text{ km}$:
+We integrated the Arenstorf orbit for one period ($T = 17.0652166$), using
+$\mu = 0.012277471$, initial position $x(0) = (0.994, 0)$, and initial
+velocity $x'(0) = (0, -2.0015851063790825)$. The exact orbit returns to its
+starting point after one period. We measure the final position error as
+the distance from the computed endpoint to the starting point, using
+$384\,000\text{ km}$ per distance unit. The target is an error of at most
+$1\text{ km}$.
 
 | Method | Step setting | Accepted steps | Rejected steps | Position error at $T$ (km) |
 |---|---|---:|---:|---:|
@@ -532,22 +574,52 @@ We integrated the restricted three-body Arenstorf orbit ($\mu = 0.012277471$, pe
 | Classical $RK_4$ (constant step, equal budget) | $N = 4,063$ ($\tau = 4.200\times 10^{-3}$) | 4,063 | 0 | 362,316.46 |
 | Classical $RK_4$ (constant step, $\le 1\text{ km}$) | $N = 107,815$ ($\tau = 1.583\times 10^{-4}$) | 107,815 | 0 | 0.9999 |
 
-Adaptive step-size control varies $\tau(t)$ across nearly three orders of magnitude—shrinking to $\tau_{\min} = 2.251\times 10^{-5}$ during high-acceleration lunar close approaches and expanding to $\tau_{\max} = 1.017\times 10^{-2}$ along the smooth outer loops. With the same 4,063-step budget, constant-step $RK_4$ completely misses the initial lunar swing-by and diverges; achieving $\le 1\text{ km}$ accuracy with constant-step $RK_4$ requires **107,815 steps** (**26.5× more steps** than adaptive Bogacki–Shampine).
+The adaptive solver uses steps around $2.39\times 10^{-5}$ months near
+the initial lunar approach and steps up to $1.017\times 10^{-2}$ months
+on the outer loops. The smallest recorded step, $2.251\times 10^{-5}$
+months, is the final step to $T$. With the same 4,063-step budget,
+constant-step $RK_4$ follows a different trajectory and ends about
+$362\,316$ km from the expected final position. In the step-count search,
+constant-step $RK_4$ met the 1 km target with **107,815 steps**
+(**26.5 times** the adaptive step count).
 
-![Arenstorf orbit trajectory comparing adaptive Bogacki-Shampine 3(2) and constant-step RK4](pictures/arenstorf_orbit.png)
+The orbit plot shows the position after every twelfth step to keep the
+dots visible. Blue dots show the adaptive run, and red dots show the
+constant-step RK4 run with the same step count. Distance between dots
+reflects both step size and how fast the satellite is moving. The second
+plot shows the adaptive step size $\tau$ directly as a function of time.
+
+![Arenstorf orbit with adaptive step endpoints in blue and constant-step RK4 endpoints in red](pictures/arenstorf_orbit.png)
+
+The red dots show RK4 with the same 4,063 steps as the adaptive run.
+This run misses the 1 km target. The successful RK4 run used 107,815
+steps and is reported in the table.
 
 ![Adaptive step size tau(t) over time along the Arenstorf orbit](pictures/arenstorf_timestep.png)
 
 ### Stiff Oregonator equations on $[0, 300]$
 
-Finally, we solved the five-species stiff Oregonator model of the Belousov–Zhabotinsky reaction ($k_1 = 1.34$, $k_2 = 1.6\times 10^9$, $k_3 = 8\times 10^3$, $k_4 = 4\times 10^7$, $k_5 = 1$, initial concentrations $c(0) = (0.05, 10^{-4}, 10^{-10}, 0.1, 10^{-4})$) over $t \in [0, 300]$ using the scaled RMS error norm ($\mathrm{atol} = 10^{-12}$, $\mathrm{rtol} = 10^{-6}$, $\mathrm{tol} = 1.0$), comparing the explicit Bogacki–Shampine 3(2) pair against an implicit L-stable `PairedTimeStepper` combining `ImplicitEuler` and two-stage Radau IIA:
+We solved the five-species stiff Oregonator model of the Belousov–Zhabotinsky
+reaction on $[0, 300]$, with $k_1 = 1.34$, $k_2 = 1.6\times 10^9$,
+$k_3 = 8\times 10^3$, $k_4 = 4\times 10^7$, $k_5 = 1$, and initial
+concentrations $c(0) = (0.05, 10^{-4}, 10^{-10}, 0.1, 10^{-4})$. We used
+the scaled RMS error norm with $\mathrm{atol} = 10^{-12}$ and
+$\mathrm{rtol} = 10^{-6}$, and accepted steps with a scaled error of at
+most $1$. The table shows one macOS run. Wall-clock times depend on the
+machine and build, and the step statistics can vary slightly with
+floating-point rounding.
 
 | Embedded pair | Accepted steps | Rejected steps | Step-size range $[\tau_{\min}, \tau_{\max}]$ | Runtime (s) |
 |---|---:|---:|---|---:|
-| Implicit Euler + 2-stage Radau IIA | 63,460 | 0 | $[1.000\times 10^{-6},\; 3.002\times 10^{-2}]$ | 5.2 |
-| Explicit Bogacki–Shampine 3(2) | 12,640,441 | 251 | $[1.000\times 10^{-6},\; 4.631\times 10^{-2}]$ | 37.7 |
+| Implicit Euler + 2-stage Radau IIA | 63,460 | 0 | $[1.000\times 10^{-6},\; 3.002\times 10^{-2}]$ | 0.245 |
+| Explicit Bogacki–Shampine 3(2) | 12,640,438 | 237 | $[1.000\times 10^{-6},\; 4.380\times 10^{-2}]$ | 1.627 |
 
-Both solvers produce indistinguishable chemical concentration profiles across twelve orders of magnitude, capturing all periodic relaxation spikes. However, explicit Bogacki–Shampine requires **12,640,441 accepted steps**—**199.2× more steps** than the implicit pair (63,460 steps)—because on the slow relaxation plateaus the fast reaction rates ($k_2 = 1.6\times 10^9$, $k_4 = 4\times 10^7$) induce severe stiffness, forcing the explicit controller to keep $\tau(t)$ pinned near its linear stability limit ($\sim 10^{-5}$ to $10^{-3}$) whereas the L-stable implicit pair enlarges $\tau(t)$ up to $3\times 10^{-2}$ and only refines during genuine chemical transitions.
+The two methods show closely matching concentration profiles on the
+logarithmic plot. The explicit method took **about 199 times as many
+accepted steps** as the implicit pair. Even where the concentrations
+change slowly, the fast reaction dynamics limit the stable step size of
+the explicit method. The L-stable implicit pair can take much larger
+steps through those intervals.
 
 ![Oregonator chemical concentrations in logarithmic scale over [0, 300]](pictures/oregonator_concentrations.png)
 

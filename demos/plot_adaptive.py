@@ -30,19 +30,23 @@ def main():
     adapt = np.loadtxt("output_arenstorf_adaptive.txt")
     rk4_eq = np.loadtxt("output_arenstorf_rk4_equal_steps.txt")
     mu = 0.012277471
+    stride = 12
+    rk4_points = rk4_eq[stride::stride]
+    adaptive_points = adapt[stride - 1::stride]
 
     fig, ax = plt.subplots(figsize=(7.5, 7.5))
-    ax.plot(rk4_eq[:, 1], rk4_eq[:, 2], "--", color="#d62728", alpha=0.75, linewidth=1.2,
-            label=f"Constant RK4 ($N = {len(adapt)}$ steps — diverges)")
-    ax.plot(adapt[:, 2], adapt[:, 3], "-", color="#1f77b4", linewidth=1.6,
-            label=f"Adaptive BS3(2) ($N = {len(adapt)}$ steps, error $< 1$ km)")
+    ax.scatter(rk4_points[:, 1], rk4_points[:, 2], s=8, color="#b33b38", alpha=0.75, linewidths=0,
+               label=rf"Constant RK4 ($\tau = {rk4_eq[1, 0]:.4f}$ months)")
+    ax.scatter(adaptive_points[:, 2], adaptive_points[:, 3], s=8, color="#1f77b4", alpha=0.75, linewidths=0,
+               label="Adaptive Bogacki–Shampine 3(2)")
     ax.plot([-mu], [0.0], "o", color="#2ca02c", markersize=9, label="Earth $(-\\mu, 0)$")
     ax.plot([1.0 - mu], [0.0], "o", color="#ff7f0e", markersize=6, label="Moon $(1-\\mu, 0)$")
-    ax.plot([0.994], [0.0], "kx", markersize=7, label="Start / End $(0.994, 0)$")
+    ax.plot([0.994], [0.0], "kx", markersize=7, label="Initial position $(0.994, 0)$")
     ax.set_aspect("equal", adjustable="box")
     ax.set_xlabel("$x_1$ (Earth-Moon distance units)")
     ax.set_ylabel("$x_2$ (Earth-Moon distance units)")
-    ax.set_title("Arenstorf Orbit in Co-Rotating Frame ($T = 17.0652166$)")
+    ax.set_title("Arenstorf Orbit in Co-Rotating Frame ($T = 17.0652166$)\n"
+                 f"Every {stride}th time step shown")
     ax.grid(True, alpha=0.35)
     ax.legend(loc="upper right", fontsize=8.5)
     fig.tight_layout()

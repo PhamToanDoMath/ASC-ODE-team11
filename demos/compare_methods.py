@@ -9,9 +9,7 @@ def load(tag):
     return np.loadtxt(f"output_{tag}.txt")
 
 
-def plot_convergence(out_dir):
-    data = np.genfromtxt("convergence_2pi.csv", delimiter=",", names=True,
-                         dtype=None, encoding="utf-8")
+def plot_convergence(data, out_dir):
     fig, ax = plt.subplots(figsize=(8, 5))
     for name, label, marker in [
         ("ExplicitEuler", "Explicit Euler", "o"),
@@ -27,6 +25,46 @@ def plot_convergence(out_dir):
     ax.grid(True, which="major", alpha=0.3)
     fig.tight_layout()
     fig.savefig(os.path.join(out_dir, "convergence_2pi.png"), dpi=160)
+    plt.close(fig)
+
+
+def plot_runge_kutta_convergence(data, out_dir):
+    fig, (explicit, implicit) = plt.subplots(1, 2, figsize=(12, 6), sharey=True)
+    groups = [
+        (explicit, "Explicit methods", [
+            ("ExplicitRK2", "Midpoint RK2", 2, "o", "-"),
+            ("ExplicitRK4", "Classical RK4", 4, "s", "-"),
+        ]),
+        (implicit, "Implicit methods", [
+            ("GaussLegendre1", "Gauss–Legendre (1 stage)", 2, "o", "-"),
+            ("GaussLegendre2", "Gauss–Legendre (2 stages)", 4, "s", "-"),
+            ("GaussLegendre3", "Gauss–Legendre (3 stages)", 6, "^", "-"),
+            ("RadauIIA1", "Radau IIA (1 stage)", 1, "o", "--"),
+            ("RadauIIA2", "Radau IIA (2 stages)", 3, "s", "--"),
+            ("RadauIIA3", "Radau IIA (3 stages)", 5, "^", "--"),
+        ]),
+    ]
+    for ax, title, methods in groups:
+        for name, label, order, marker, style in methods:
+            rows = data[(data["method"] == name) & (data["error"] > 0)]
+            ax.loglog(rows["tau"], rows["error"], marker=marker, linestyle=style,
+                      label=rf"{label}, $\sim \tau^{{{order}}}$")
+        ax.set(title=title, xlabel=r"Step size $\tau=2\pi/N$")
+        ax.grid(True, which="major", alpha=0.25)
+
+    guide_tau = np.array([0.025, 0.12])
+    for order, scale in [(2, 0.03), (4, 2e-5)]:
+        explicit.loglog(guide_tau, scale * (guide_tau / 0.1) ** order,
+                        color="0.35", linestyle=":", label=rf"$\tau^{order}$ guide")
+    explicit.set_ylabel("Final-state error (Euclidean norm)")
+    legend_style = dict(loc="upper center", bbox_to_anchor=(0.5, -0.15), ncol=2, fontsize=8.5)
+    explicit.legend(**legend_style)
+    gauss1, gauss2, gauss3, radau1, radau2, radau3 = implicit.get_lines()
+    # Matplotlib fills the columns first. Put odd orders on the left and even orders on the right.
+    implicit.legend(handles=[radau1, radau2, radau3, gauss1, gauss2, gauss3], **legend_style)
+    fig.suptitle(r"Runge–Kutta convergence over one spring period ($T=2\pi$)")
+    fig.tight_layout()
+    fig.savefig(os.path.join(out_dir, "comparison_runge_kutta_convergence.png"), dpi=160)
     plt.close(fig)
 
 
@@ -127,7 +165,10 @@ def main():
     fig.tight_layout()
     fig.savefig(os.path.join(out_dir, "comparison_energy_and_error.png"), dpi=160)
     plt.close(fig)
-    plot_convergence(out_dir)
+    convergence = np.genfromtxt("convergence_2pi.csv", delimiter=",", names=True,
+                                dtype=None, encoding="utf-8")
+    plot_convergence(convergence, out_dir)
+    plot_runge_kutta_convergence(convergence, out_dir)
     print("Saved comparison plots to", out_dir)
 
 
