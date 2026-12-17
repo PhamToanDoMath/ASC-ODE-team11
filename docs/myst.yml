@@ -4,7 +4,7 @@ project:
   title: ASC-ODE
   description: A C++ library for solving ordinary differential equations
   authors:
-    - name: Your Name            # put your names here
+    - name: Team 11
   github: https://github.com/PhamToanDoMath/ASC-ODE-team11
   toc:
     - file: intro.md

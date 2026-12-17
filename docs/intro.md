@@ -6,7 +6,14 @@ The equation is defined by the right hand side function.
 ASC-ODE provides various time-steppers which may be used for odes with right hand sides
 given by a function object.
 
-The project includes Euler, Crank–Nicolson, and Runge–Kutta methods, tools for automatic differentiation and Legendre polynomials, and a solver that adjusts its step size automatically. The demo programs compare methods on a spring, plot polynomials and their derivatives, and simulate pendulums, a satellite orbit, a chemical reaction, and mechanical systems with connected masses and distance constraints.
+The project includes Euler, Crank–Nicolson, and Runge–Kutta methods,
+tools for automatic differentiation and Legendre polynomials, and a
+solver that adjusts its step size automatically. The demos compare
+methods on a spring and an RC circuit, plot polynomials and their
+derivatives, and simulate pendulums, a satellite orbit, and a chemical
+reaction. The mechanical examples use generalized-$\alpha$ to simulate
+systems with springs or distance constraints and test the Störmer–Verlet
+stability limit on an elastic chain.
 
 A small demo for solving a mass-spring model as first order ODE
 $$
@@ -21,6 +28,8 @@ is here:
 double tend = 4*std::numbers::pi;
 int steps = 100;
 double tau = tend/steps;
+const double mass = 1.0;
+const double stiffness = 1.0;
 
 Vector<> y = { 1, 0 };  // initial conditions
 std::shared_ptr<NonlinearFunction> rhs = std::make_shared<MassSpring>(mass, stiffness);
@@ -67,7 +76,9 @@ from the project root before running the plotting scripts.
 
 ## Available time-stepping methods
 
-All time-stepping schemes inherit from `TimeStepper` (`src/timestepper.hpp`) and advance the autonomous system $y'(t) = f(y(t))$ from $y_n$ to $y_{n+1}$ with step size $\tau$ via `doStep(tau, y)`:
+The methods below inherit from `TimeStepper` (`src/timestepper.hpp`).
+They use `doStep(tau, y)` to advance the autonomous first-order system
+$y'(t) = f(y(t))$ from $y_n$ to $y_{n+1}$ by a step of size $\tau$.
 
 ### Explicit Euler (`ExplicitEuler`)
 
@@ -307,10 +318,12 @@ $$
 $$
 
 where $g$ is gravitational acceleration and $\ell$ is the pendulum length.
-The demo uses `AutoDiff` to differentiate these two rates with respect to
-the angle and angular velocity. Newton’s method uses those derivatives
-to find the next state in Implicit Euler and Crank–Nicolson. The demo
-checks them against hand-derived formulas and numerical estimates.
+`PendulumAD` defines the two rates once in `T_evaluate`. It calls that
+function with `double` to evaluate the rates and with `AutoDiff<2>` to
+differentiate them with respect to the angle and angular velocity.
+Newton’s method uses those derivatives to find the next state in
+Implicit Euler and Crank–Nicolson. The demo checks the derivatives
+against hand-derived formulas and numerical estimates.
 
 With CMake already configured in `build/`, run these commands from
 the project root:
@@ -627,14 +640,32 @@ steps through those intervals.
 
 ## Exercise 21.8 — Mechanical systems
 
+The mechanical examples model point masses connected by elastic springs
+or fixed-length links. They use these systems to illustrate what different
+time-stepping methods do to energy, stability, and distance constraints.
+With CMake configured and the Python environment active, run the examples
+and regenerate the figures from the project root.
+
 ```bash
 cmake --build build --target test_mass_spring mass_spring demo_mechsystem
+./build/mechsystem/test_mass_spring
 cd mechsystem && python3 test_mass_spring.py && python3 test_constraints.py
 cd ../build && ./mechsystem/demo_mechsystem
 python3 ../mechsystem/plot_mechsystem.py
 ```
 
 ### 21.8.1 Mass–spring systems, distance constraints, and exact derivatives
+
+A spring can stretch or compress. A distance constraint keeps two endpoints
+$x_i$ and $x_j$ a prescribed distance $L$ apart by enforcing
+$c(x) = \|x_i-x_j\|^2 - L^2 = 0$. The solver introduces one Lagrange
+multiplier $\lambda$ per constraint to determine the force needed to
+maintain that distance. The state contains the position coordinates and
+the constraint multipliers.
+
+`MSS_Function::evaluateDeriv` computes the Jacobian analytically for the
+spring and constraint terms. The demo compares it entry by entry with a
+finite-difference Jacobian for one 2D and one 3D system.
 
 **Exact vs. numerical Jacobian (`MSS_Function::evaluateDeriv`):**
 
@@ -650,8 +681,14 @@ python3 ../mechsystem/plot_mechsystem.py
 | 5-mass chain | $k = 100\text{ N/m}$, $T = 6\text{ s}$, $1200$ steps | $E \in [-0.0679, 0.0002]\text{ J}$ ($E_{\text{end}} = -0.0343\text{ J}$) |
 | Truss crane | $7$ masses, $14$ bars ($k = 5000\text{ N/m}$), $T = 4\text{ s}$, $800$ steps | Tip $y \in [-0.66823, 0.00531]\text{ m}$ |
 | Constrained double pendulum | $2$ distance constraints ($L = 1\text{ m}$), $T = 10\text{ s}$, $2000$ steps | $\max \lvert c(x)\rvert = 1.064 \times 10^{-11}$, $E \in [-0.0807, 0.0001]\text{ J}$ |
-| 3D spinning top ($\omega_0 = 30\text{ rad/s}$) | $3$ masses, $6$ constraints, $\theta_0 = 20^\circ$, $T = 6\text{ s}$, $3000$ steps | $z_{\text{cm}} \in [0.7956, 0.9397]\text{ m}$, $\max \lvert\Delta L_z\rvert = 3.798 \times 10^{-2}$ ($L_{z,0} = 21.1431$), $\max \lvert c(x)\rvert = 2.032 \times 10^{-14}$ |
-| 3D top ($\omega_0 = 0$) | Same geometry, no initial spin | Tips over: $z_{\text{cm,min}} = -1.0000\text{ m}$, $\max \lvert c(x)\rvert = 2.596 \times 10^{-13}$ |
+| 3D spinning top ($\omega_0 = 30\text{ rad/s}$) | $3$ masses, $6$ constraints, $\theta_0 = 20^\circ$, $T = 6\text{ s}$, $3000$ steps | $z_{\text{cm}} \in [0.7956, 0.9397]\text{ m}$, $\max \lvert\Delta L_z\rvert = 3.798 \times 10^{-2}$ ($L_{z,0} = 21.1431$), $\max \lvert c(x)\rvert = 2.052 \times 10^{-14}$ |
+| 3D top ($\omega_0 = 0$) | Same geometry, no initial spin | Tips over: $z_{\text{cm,min}} = -1.0000\text{ m}$, $\max \lvert c(x)\rvert = 2.599 \times 10^{-13}$ |
+
+The figure shows snapshots of the elastic chain, deformation and tip
+motion of the crane, and the paths of both pendulum masses. The top's
+center-of-mass height stays positive in the spinning run and drops
+below the pivot in the non-spinning run. The inset shows the horizontal
+motion of the spinning top's center of mass.
 
 ![Mechanical structures: 5-mass chain, cantilevered crane, constrained double pendulum, and 3D spinning top](pictures/mech_structures.png)
 
@@ -666,6 +703,11 @@ python3 ../mechsystem/plot_mechsystem.py
 | Crank–Nicolson | 0.99990014 | — | 1.718e-04 |
 | Störmer–Verlet | 0.99935712 | — | 1.036e-03 |
 
+Explicit Euler gains energy over time and Implicit Euler loses it.
+Crank–Nicolson and Störmer–Verlet keep the energy close to its initial
+value over all 1000 periods in this run. The right panel shows the
+relative energy errors of these two methods on a finer scale.
+
 ![Nonlinear pendulum energy over 1000 periods across four integrators](pictures/mech_pendulum_energy.png)
 
 **Störmer–Verlet stability limit vs. linearized Jacobian eigenvalues ($k = 100\text{ N/m}$, $m = 1\text{ kg}$):**
@@ -678,13 +720,34 @@ python3 ../mechsystem/plot_mechsystem.py
 | 8 | 19.65946 | 19.65946 | 0.10173 | 0.10173 | 2.20e-05 |
 | 16 | 19.90944 | 19.90944 | 0.10045 | 0.10046 | 1.99e-05 |
 
+The theoretical stability limit is $2/\omega_{\max}$, where
+$\omega_{\max}$ is the largest natural frequency of the linearized chain.
+To estimate the limit numerically, the demo adds a small displacement to
+the equilibrium and runs 500 steps for each trial step size. It classifies
+the trial as stable if the final displacement from equilibrium is finite
+and has Euclidean norm below $10^{-2}\text{ m}$. The measured limits are
+within $3\times 10^{-5}$ relative to the theoretical values for these
+chains. The plot shows that the limit decreases as the chain gets longer.
+
 ![Störmer–Verlet maximum stable time step versus mass–spring chain length](pictures/mech_verlet_stability.png)
 
 **Pendulum as DAE ($l = 1\text{ m}$, $m = 1\text{ kg}$, $\Delta t = 0.01\text{ s}$, $t \in [0, 10]\text{ s}$):**
 
-| $\rho^\infty$ | Span reached | $\max \lvert c(x)\rvert$ | $\max \lvert\lambda(t) - \lambda_{\text{exact}}(t)\rvert$ |
+| $\rho^\infty$ | Span reached | $\max \lvert c(x)\rvert$ | $\max \lvert\lambda(t) - \lambda_{\text{ref}}(t)\rvert$ |
 |---:|---|---:|---:|
-| 1.0 | Diverged after $t = 4.46\text{ s}$ | 1.996e-13 | 4.314e+02 |
+| 1.0 | Last converged step at $t = 4.46\text{ s}$ | 1.990e-13 | 4.314e+02 |
 | 0.8 | $[0, 10.0]\text{ s}$ | 6.893e-11 | 4.879e-03 |
+
+The reference multiplier $\lambda_{\text{ref}} = 3mgy/(2l^2)$ is the
+analytical relation for a pendulum released horizontally from rest,
+evaluated at the simulated vertical position $y$ for each run. Its
+comparison with the computed multiplier shows that a small constraint
+residual can coexist with a large error in the constraint force. For
+$\rho^\infty = 1$, the multiplier oscillates and grows before Newton's
+method fails. For $\rho^\infty = 0.8$, the solver reaches $10\text{ s}$
+and the multiplier stays close to the reference. The upper panel displays
+residuals below $10^{-16}$ at that level so they can be shown on a log
+scale. The lower panel uses a symmetric logarithmic scale to show the
+large excursions while keeping the scale linear near zero.
 
 ![DAE pendulum constraint residual and Lagrange multiplier for rho_inf = 1.0 vs 0.8](pictures/mech_dae_pendulum.png)

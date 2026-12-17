@@ -191,16 +191,17 @@ def plot_dae_pendulum(out_dir):
     ax.plot(d1[:, 0], d1[:, 4], "-", color="#d62728", alpha=0.8, linewidth=1.0,
             label="$\\lambda(t)$ ($\\rho^\\infty = 1.0$, unstable)")
     if d1[-1, 0] < d08[-1, 0] - 1e-6:
-        y_mark = np.clip(d1[-1, 4], -30.0, 25.0)
-        ax.plot([d1[-1, 0]], [y_mark], "rx", markersize=8, markeredgewidth=2.0,
-                label=f"Newton divergence ($t = {d1[-1, 0]:.2f}$ s)")
+        ax.plot(d1[-1, 0], d1[-1, 4], "rx", markersize=8, markeredgewidth=2.0,
+                label=f"Last converged step ($t = {d1[-1, 0]:.2f}$ s)")
     ax.plot(d08[:, 0], d08[:, 4], "-", color="#1f77b4", linewidth=1.7,
             label="$\\lambda(t)$ ($\\rho^\\infty = 0.8$)")
     ax.plot(d08[:, 0], d08[:, 5], "k--", linewidth=1.2,
-            label="Exact $\\lambda_{\\mathrm{exact}}(t) = 3 m g y(t) / (2 l^2)$")
-    ax.set_ylim(-30.0, 25.0)
+            label=r"Reference $3mgy/(2l^2)$ ($\rho^\infty = 0.8$)")
+    ax.set_yscale("symlog", linthresh=20)
+    ax.set_yticks([-400, -100, -20, 0, 20, 100, 400],
+                  labels=["−400", "−100", "−20", "0", "20", "100", "400"])
     ax.set_xlabel("Time $t$ (s)")
-    ax.set_ylabel("Lagrange multiplier $\\lambda(t)$")
+    ax.set_ylabel(r"Lagrange multiplier $\lambda(t)$" "\n(symmetric log scale)")
     ax.grid(True, alpha=0.35)
     ax.legend(fontsize=9.0, loc="lower right")
 
